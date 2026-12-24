@@ -1,0 +1,60 @@
+name: ForgePilot release checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan tracked files
+        run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.24.2 dir /src --redact
+      - name: Scan commit history
+        run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.24.2 git /src --redact
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate source bundle and use only packaged files
+        run: |
+          python scripts/test_release.py
+          python scripts/release.py build
+          python scripts/release.py verify .local/releases/*/ForgePilot.zip
+          unzip -q .local/releases/*/ForgePilot.zip -d "$RUNNER_TEMP/candidate"
+      - run: python3 scripts/init_env.py
+        working-directory: ${{ runner.temp }}/candidate
+      - name: Build clean images and upgrade a populated database
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          docker compose config --quiet
+          docker compose build api web
+          docker compose up -d --wait postgres
+          docker compose run --rm --no-deps migrate python -m alembic upgrade 0013
+          docker compose run --rm --no-deps migrate python -m app.seed
+          docker compose exec -T postgres psql -U forgepilot -d forgepilot -v ON_ERROR_STOP=1 -c "UPDATE production_demand SET quantity=377 WHERE workspace_id='demo' AND code='A'"
+          docker compose run --rm --no-deps migrate
+      - name: Check formatting, types and database integration
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          docker compose run --rm --no-deps --user root api sh -ec '
+            uv sync --locked
+            ruff format --check app tests migrations
+            ruff check app tests migrations
+            mypy app
+            pytest -q --ignore=tests/test_resume.py
+          '
+      - name: Reapply migration and verify persistence
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          docker compose run --rm --no-deps migrate
+          docker compose up -d
+          python3 scripts/smoke.py
+          docker compose restart postgres api worker web
+          python3 scripts/smoke.py
+          test "$(docker compose exec -T postgres psql -U forgepilot -d forgepilot -Atc "SELECT quantity FROM production_demand WHERE workspace_id='demo' AND code='A'")" = 377
+          docker compose run --rm --no-deps --user root -e FP_TEST_LIVE=1 api sh -ec 'uv sync --locked && pytest -q tests/test_resume.py'
+      - if: failure()
+        run: if test -f "$RUNNER_TEMP/candidate/.env"; then cd "$RUNNER_TEMP/candidate" && docker compose ps; fi
+      - if: always()
+        run: if test -f "$RUNNER_TEMP/candidate/.env"; then cd "$RUNNER_TEMP/candidate" && docker compose down; fi

@@ -1,0 +1,68 @@
+name: forgepilot
+x-backend: &backend
+  image: forgepilot-backend:local
+  build: ./backend
+  environment:
+    FORGEPILOT_PASSWORD: ${FORGEPILOT_PASSWORD:?Run python scripts/init_env.py first}
+    FORGEPILOT_CONTAINER: "1"
+    FORGEPILOT_SOLVER_URL: ${FORGEPILOT_SOLVER_URL:-}
+    FORGEPILOT_SOLVER_TOKEN: ${FORGEPILOT_SOLVER_TOKEN:-}
+    FORGEPILOT_OPENAI_KEY: ${FORGEPILOT_OPENAI_KEY:-}
+    FORGEPILOT_OPENAI_MODEL: ${FORGEPILOT_OPENAI_MODEL:-}
+    FORGEPILOT_DEEPSEEK_KEY: ${FORGEPILOT_DEEPSEEK_KEY:-}
+    FORGEPILOT_DEEPSEEK_MODEL: ${FORGEPILOT_DEEPSEEK_MODEL:-}
+    FORGEPILOT_GEMINI_KEY: ${FORGEPILOT_GEMINI_KEY:-}
+    FORGEPILOT_GEMINI_MODEL: ${FORGEPILOT_GEMINI_MODEL:-}
+    FORGEPILOT_ANTHROPIC_KEY: ${FORGEPILOT_ANTHROPIC_KEY:-}
+    FORGEPILOT_ANTHROPIC_MODEL: ${FORGEPILOT_ANTHROPIC_MODEL:-}
+    FORGEPILOT_MODE: ${FORGEPILOT_MODE:-production}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: forgepilot
+      POSTGRES_DB: forgepilot
+      POSTGRES_PASSWORD: ${FORGEPILOT_PASSWORD:?Missing password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "forgepilot", "-d", "forgepilot"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *backend
+    command: ["python", "-m", "app.bootstrap"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready',timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build: ./web
+    ports:
+      - "127.0.0.1:${FORGEPILOT_WEB_PORT:-18080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  pgdata:
