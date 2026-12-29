@@ -26,7 +26,9 @@ class TestRelease(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path, manifest = release.build(Path(tmp))
             with ZipFile(path) as archive:
+                self.assertEqual(archive.read("README.md"), (release.ROOT / "README.md").read_bytes())
                 for name in archive.namelist():
+                    self.assertFalse(name.startswith(("docs/", "change/")))
                     self.assertFalse(
                         set(Path(name).parts)
                         & {".env", ".local", ".git", "node_modules", "recovery.key"}

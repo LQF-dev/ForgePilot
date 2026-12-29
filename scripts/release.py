@@ -48,7 +48,7 @@ FIXED = [
     "scripts/release.py",
     "scripts/rehearse.py",
     "scripts/test_release.py",
-    "docs/86-release.md",
+    "README.md",
 ]
 TREES = {
     "backend/app": {".py"},
@@ -132,7 +132,6 @@ def inventory(files):
 
 def build(out):
     files = sources(ROOT)
-    files["README.md"] = files["docs/86-release.md"]
     packages = inventory(files)
     files["DEPENDENCIES.json"] = json.dumps(packages, indent=2).encode()
     manifest = {
