@@ -11,6 +11,18 @@ from app.db import engine, verify_target
 from app.inputs.samples import seed_inputs
 
 
+@pytest.fixture(autouse=True)
+def isolated_worker_heartbeat() -> None:
+    # Release checks use a disposable database. Tests claim jobs themselves, so
+    # running the full worker here would race them for queued jobs.
+    if os.getenv("FP_TEST_HEARTBEAT") == "1" and os.getenv("FP_TEST_LIVE") != "1":
+        if os.getenv("FORGEPILOT_MODE") != "demo":
+            raise RuntimeError("Test heartbeat requires an isolated demo database")
+        from app.worker import heartbeat
+
+        heartbeat()
+
+
 @pytest.fixture
 def turn() -> Iterator[UUID]:
     yield from temporary_turn()

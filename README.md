@@ -10,6 +10,8 @@
 
 **阶段 6.4 · [运行监控](http://127.0.0.1:15173/#members)**　管理员进入成员与权限，点击「运行监控」。ForgePilot PostgreSQL 0014。参阅 [80 操作入门](docs/80-monitor-lab.md)、[81 链路与告警](docs/81-monitor-trace.md)、[82 压测与回归](docs/82-load-test.md)。
 
+**Worker 故障排查**　[93 · 进程恢复、聊天 SSE 与排程作业续租](docs/93-worker-recovery.md) 说明三个排程执行线程怎样领取作业、协调线程怎样回收和合并，以及整个进程退出时用户会看到什么。
+
 **阶段 6.3 · [外部结果核查](http://127.0.0.1:15173/#planning)**　ForgePilot PostgreSQL 0013。默认本地排程，外部引擎可选。参阅 [77 超时演练](docs/77-unknown-lab.md)、[78 状态流转](docs/78-unknown-state.md)、[79 接口与排查](docs/79-unknown-recovery.md)。
 
 **阶段 6.2 · [操作审计](http://127.0.0.1:15173/#members)**　管理员进入成员与权限，点击「操作审计」。ForgePilot PostgreSQL 0012。参阅 [74 操作实验](docs/74-audit-lab.md)、[75 追踪流程](docs/75-audit-chain.md)、[76 验证与排查](docs/76-audit-checks.md)。

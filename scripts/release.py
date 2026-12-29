@@ -38,6 +38,7 @@ FIXED = [
     "web/nginx.conf",
     "web/package-lock.json",
     "web/package.json",
+    "web/src/lucide-LICENSE.txt",
     "web/tsconfig.json",
     "web/vite.config.ts",
     "scripts/dev.py",
@@ -54,7 +55,7 @@ TREES = {
     "backend/app": {".py"},
     "backend/tests": {".py"},
     "backend/migrations/versions": {".py"},
-    "web/src": {".ts", ".vue", ".css"},
+    "web/src": {".ts", ".vue", ".css", ".svg"},
 }
 BLOCK = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-[a-zA-Z0-9_-]{20,}|gh[pousr]_[a-zA-Z0-9]{30,}"

@@ -42,7 +42,7 @@ jobs:
             ruff format --check app tests migrations
             ruff check app tests migrations
             mypy app
-            pytest -q --ignore=tests/test_resume.py
+            FP_TEST_HEARTBEAT=1 pytest -q --ignore=tests/test_resume.py
           '
       - name: Reapply migration and verify persistence
         working-directory: ${{ runner.temp }}/candidate

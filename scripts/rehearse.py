@@ -151,7 +151,11 @@ def main():
             "from app.db import engine,verify_target\nwith engine.begin() as c:\n verify_target(c)\n assert c.exec_driver_sql(\"SELECT quantity FROM production_demand WHERE workspace_id='demo' AND code='A'\").scalar_one()==377",
         )
         run(PY, "-m", "app.recovery", "check")
-        count = tests(out / "tests.xml", "--ignore=tests/test_resume.py")
+        os.environ["FP_TEST_HEARTBEAT"] = "1"
+        try:
+            count = tests(out / "tests.xml", "--ignore=tests/test_resume.py")
+        finally:
+            del os.environ["FP_TEST_HEARTBEAT"]
         run(PY, "-m", "app.recovery", "check")
         run(PY, "-m", "app.recovery", "backup")
         (archive,) = (ROOT / ".local/backups").glob("*.fpb")
