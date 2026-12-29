@@ -1,6 +1,7 @@
 """PostgreSQL adapter. A fresh machine is populated for each request, never cached."""
 
 import json
+import time
 from datetime import UTC, date
 from typing import Any
 from uuid import UUID
@@ -27,6 +28,7 @@ def encode(value: Any) -> str:
 
 class Store:
     def __init__(self, conn: Connection, user: str, *, write: bool = False):
+        self.source_turn: UUID | None = None
         self.conn = conn
         self.user = user
         space = conn.scalar(
@@ -185,6 +187,7 @@ class Store:
         parent_revision: int | None = None,
     ) -> Doc:
         """Caller owns the transaction and workspace lock. Every mutation below commits together."""
+        started_ms = time.time_ns() // 1_000_000
         m = self.machine
         labels = {
             cid: m._labels[t.id, cid] for cid in t.state.candidate_ids if (t.id, cid) in m._labels
@@ -268,7 +271,16 @@ class Store:
             VALUES(:t,:r,cast(:doc as jsonb),:a,:actor)"""),
             {
                 **params,
-                "doc": encode({"task": t.model_dump(mode="json"), "labels": labels}),
+                "doc": encode(
+                    {
+                        "task": t.model_dump(mode="json"),
+                        "labels": labels,
+                        "conversation": str(conversation) if conversation else None,
+                        "saved_from": started_ms,
+                        "saved_to": time.time_ns() // 1_000_000,
+                        "turn": str(self.source_turn) if self.source_turn else None,
+                    }
+                ),
                 "a": action,
                 "actor": actor,
             },

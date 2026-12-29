@@ -143,7 +143,7 @@ def summary(conn: Connection, space: str, minutes: int) -> Doc:
         FROM chat_turn t JOIN conversation c ON c.id=t.conversation_id JOIN chat_user u ON u.id=c.owner_id
         WHERE u.workspace_id=:w AND t.created_at>=now()-make_interval(mins=>:minutes)""")
     timing = one("""WITH events AS (
-        SELECT t.id, t.created_at,min(e.emitted_at) FILTER(WHERE e.kind='status') claimed
+        SELECT t.id, t.created_at,min(e.emitted_at) FILTER(WHERE e.kind='status' AND e.payload->>'status'='streaming') claimed
         FROM chat_turn t JOIN conversation c ON c.id=t.conversation_id JOIN chat_user u ON u.id=c.owner_id
         JOIN turn_event e ON e.turn_id=t.id AND e.kind='status'
         WHERE u.workspace_id=:w AND t.created_at>=now()-make_interval(mins=>:minutes)
@@ -187,6 +187,35 @@ def metrics(request: Request, minutes: int = Query(60, ge=1, le=10080)) -> Doc:
         verify_target(conn)
         identify(conn, request)
         return summary(conn, request.state.profile["workspace_id"], minutes)
+
+
+@router.get("/explorer/view")
+def explorer(
+    request: Request,
+    minutes: int = Query(60, ge=1, le=10080),
+    conversation: str = "",
+    task: str = "",
+    offset: int = Query(0, ge=0),
+    q: str = "",
+    mode: str = "chat",
+) -> Doc:
+    from app.timeline import explore
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        verify_target(conn)
+        user = identify(conn, request)
+        return explore(
+            conn,
+            request.state.profile["workspace_id"],
+            user,
+            minutes,
+            conversation,
+            task,
+            offset,
+            q,
+            mode,
+        )
 
 
 @router.get("/{ref}")

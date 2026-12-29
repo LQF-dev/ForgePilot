@@ -141,6 +141,10 @@ const visibleRows = computed(() =>
   rows.value.slice(offset.value, offset.value + pageSize),
 );
 watch(rows, () => (offset.value = 0), { flush: "sync" });
+watch(offset, () => {
+  if (!visibleRows.value.some((r) => r.id === focusRow.value?.id))
+    focusRow.value = undefined;
+});
 function choose(r: Row) {
   focusRow.value = focusRow.value?.id === r.id ? undefined : r;
 }

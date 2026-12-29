@@ -3,19 +3,9 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { api, type ReportProposal } from "./api";
 import { reportSteps, strategies, statusText, stamp } from "./planning";
 import { size, dateLabel, type Detail } from "./reports";
-type Source = {
-  key: string;
-  month: string;
-  input_id: string;
-  task_id: string;
-  version: number | null;
-  current: boolean;
-  main: boolean;
-  simulation: boolean;
-  strategies: string[];
-  head: number;
-  revision: number;
-};
+import ReportSourcePicker, {
+  type ReportChoice as Source,
+} from "./ReportSourcePicker.vue";
 type Saved = {
   id: string;
   month: string;
@@ -44,7 +34,7 @@ const props = defineProps<{
   blocked: boolean;
   latest: boolean;
 }>();
-const emit = defineEmits<{ scroll: []; bound: [id: string];open:[] }>();
+const emit = defineEmits<{ scroll: []; bound: [id: string]; open: [] }>();
 const target = ref(props.card.target || ""),
   baseline = ref(props.card.baseline || ""),
   compare = ref(props.card.comparison);
@@ -79,19 +69,6 @@ const titles = {
 const selectedFormat = computed(() =>
   props.card.format === "both" ? "" : props.card.format,
 );
-const srcLabel = (s: Source) =>
-  [
-    s.month,
-    s.version
-      ? "正式 v" + s.version + (s.current ? " · 当前" : " · 历史")
-      : s.simulation
-        ? "私有试算"
-        : "候选试算",
-    s.input_id,
-    s.strategies.map((k) => strategies[k]).join(" / "),
-    "r" + s.revision,
-    s.task_id.slice(0, 6),
-  ].join("　");
 const sourceName = (s: Run["source"]) =>
   [
     s.month,
@@ -100,8 +77,9 @@ const sourceName = (s: Run["source"]) =>
       : s.simulation
         ? "私有试算"
         : "候选试算",
-    s.input_id,
-    s.strategies.map((k) => strategies[k]).join(" / "),
+    "第 " + s.generation + " 轮",
+    s.strategies.map((k) => strategies[k] || k).join("、") +
+      (s.strategies.length > 1 ? " 得到相同排程" : ""),
   ].join(" · ");
 let timer: number,
   epoch = 0,
@@ -208,30 +186,23 @@ onUnmounted(() => {
       <p v-if="error" role="alert">{{ error }}</p>
       <template v-if="create && !rid">
         <template v-if="choices.length">
-          <label
-            >目标来源<select v-model="target" :disabled="busy">
-              <option disabled value="">请选择计划或候选</option>
-              <option v-for="s in choices" :key="s.key" :value="s.key">
-                {{ srcLabel(s) }}
-              </option>
-            </select></label
-          >
+          <ReportSourcePicker
+            label="目标来源"
+            v-model="target"
+            :options="choices"
+            :disabled="busy"
+          />
           <label class="compare"
             ><input type="checkbox" v-model="compare" :disabled="busy" />
-            与历史版本对比（目标减基准）</label
+            对比试算或正式计划（目标减基准）</label
           >
-          <label v-if="compare"
-            >基准来源<select v-model="baseline" :disabled="busy">
-              <option disabled value="">请选择不同的基准</option>
-              <option
-                v-for="s in choices.filter((o) => o.key !== target)"
-                :key="s.key"
-                :value="s.key"
-              >
-                {{ srcLabel(s) }}
-              </option>
-            </select></label
-          >
+          <ReportSourcePicker
+            v-if="compare"
+            label="基准来源"
+            v-model="baseline"
+            :options="choices.filter((o) => o.key !== target)"
+            :disabled="busy"
+          />
           <div class="options">
             <label
               >分析摘要<select v-model="provider" :disabled="busy">
@@ -307,6 +278,20 @@ onUnmounted(() => {
             >基准　{{ sourceName(run.baseline) }}</span
           >
         </p>
+        <p v-if="run.summary">
+          目标已排 {{ run.summary.produced }} 件，缺口
+          {{ run.summary.shortage }} 件。
+          <template v-if="run.delta && run.delta.shortage != null">
+            {{
+              run.delta.shortage === 0
+                ? "缺口与基准相同。"
+                : "较基准" +
+                  (run.delta.shortage > 0 ? "增加" : "减少") +
+                  Math.abs(run.delta.shortage) +
+                  " 件缺口。"
+            }}
+          </template>
+        </p>
         <div class="steps" aria-live="polite">
           <div
             v-for="s in run.steps"
@@ -377,7 +362,10 @@ onUnmounted(() => {
             </div>
           </details>
         </template>
-        <a @click="emit('open')" v-if="!run.independent" :href="'#reports/' + run.id"
+        <a
+          @click="emit('open')"
+          v-if="!run.independent"
+          :href="'#reports/' + run.id"
           >在报告中心查看 ↗</a
         >
       </template>

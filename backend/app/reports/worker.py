@@ -120,7 +120,10 @@ def execute(job: Doc) -> bool:
         try:
             report = REPORT.validate_python(job["snapshot"])
             if job["step"] == "analysis":
-                result = analyze(report, job["provider"]).analysis
+                from app.spans import target
+
+                with target("report", job["report_id"]):
+                    result = analyze(report, job["provider"]).analysis
             else:
                 summary = SUMMARY.validate_python(job["analysis"])
                 fmt = cast(Literal["xlsx", "pdf"], job["step"])

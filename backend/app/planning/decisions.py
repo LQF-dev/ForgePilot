@@ -71,6 +71,7 @@ def launch(store: Store, task: Task | None, cid: UUID, month: str, ref: str | No
 
 def decide(request: Request, tid: UUID, data: Choice) -> Doc:
     with session(request, write=True) as store:
+        store.source_turn = tid
         conn = store.conn
         row = conn.execute(
             text("""SELECT t.schedule,t.conversation_id FROM chat_turn t JOIN conversation c

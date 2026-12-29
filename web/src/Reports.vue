@@ -186,8 +186,10 @@ function route() {
   if (location.hash.split("/")[0] === "#reports")
     void load(location.hash.split("/")[1] || "");
 }
-function refresh(){if(!busy.value&&!loading.value)void load(selected.value,true)}
-defineExpose({refresh,route})
+function refresh() {
+  if (!busy.value && !loading.value) void load(selected.value, true);
+}
+defineExpose({ refresh, route });
 onMounted(() => {
   window.addEventListener("hashchange", route);
   route();

@@ -10,7 +10,7 @@ from uuid import UUID
 import httpx
 from fastapi import HTTPException
 
-from app import command_router
+from app import command_router, spans
 from app.audit import denied_tool
 from app.db import engine
 from app.model_settings import ENDPOINTS, setting
@@ -47,6 +47,18 @@ def stream(
     usage: dict[str, int],
     tid: UUID,
     context: dict[str, Any] | None = None,
+) -> Iterator[str]:
+    with spans.target("chat", tid):
+        yield from _stream(provider, model, messages, usage, tid, context)
+
+
+def _stream(
+    provider: str,
+    model: str,
+    messages: list[dict[str, str]],
+    usage: dict[str, int],
+    tid: UUID,
+    context: dict[str, Any] | None,
 ) -> Iterator[str]:
     if not messages:
         raise ValueError("缺少用户问题")
@@ -229,9 +241,13 @@ def request_stream(
             if scheduling
             else definitions(claude)
         )
-    with httpx.stream(
-        "POST", ENDPOINTS[provider], headers=headers, json=body, timeout=45, trust_env=False
-    ) as response:
+    scope = "报告提议" if reporting else "排程提议" if scheduling else "普通问答"
+    with (
+        spans.model_call(provider, model, scope, usage),
+        httpx.stream(
+            "POST", ENDPOINTS[provider], headers=headers, json=body, timeout=45, trust_env=False
+        ) as response,
+    ):
         response.raise_for_status()
         for line in response.iter_lines():
             if time.monotonic() - start > 150:
@@ -251,6 +267,7 @@ def request_stream(
                 if event["type"] == "message_start":
                     usage["input"] = event["message"]["usage"]["input_tokens"]
                 if event["type"] == "message_delta":
+                    usage["output"] = event["usage"]["output_tokens"]
                     usage["total"] = usage.get("input", 0) + event["usage"]["output_tokens"]
                     if event["delta"].get("stop_reason") == "max_tokens":
                         raise OverflowError
@@ -262,6 +279,9 @@ def request_stream(
             else:
                 if event.get("usage"):
                     usage["total"] = event["usage"]["total_tokens"]
+                    for src, dst in [("prompt_tokens", "input"), ("completion_tokens", "output")]:
+                        if isinstance(event["usage"].get(src), int):
+                            usage[dst] = event["usage"][src]
                 for choice in event.get("choices", []):
                     content = choice["delta"].get("content")
                     if content:

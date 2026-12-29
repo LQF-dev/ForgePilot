@@ -81,6 +81,28 @@ RETRY_SQL = """UPDATE planning_job SET lease_token=NULL,lease_until=NULL,error=:
         THEN NULL ELSE now() END"""
 
 
+def attempt_event(conn: Connection, row: Doc) -> None:
+    from app.audit import record
+
+    user = conn.scalar(text("SELECT user_id FROM planning_task WHERE id=:t"), {"t": row["task_id"]})
+    if user:
+        record(
+            conn,
+            user,
+            "strategy.attempt",
+            row["operation_id"],
+            trace=row["task_id"],
+            origin="worker",
+            outcome="success" if row["status"] == "succeeded" else "failed",
+            strategy=row["strategy"],
+            attempt=row["attempt"],
+            status=row["status"],
+            owner=row["owner"],
+            error_code=row["error"],
+            started_ms=int(row["started_at"].timestamp() * 1000) if row["started_at"] else None,
+        )
+
+
 def settle(
     job: Doc, result: str | None = None, *, error: str = "SOLVER_ERROR", transient: bool = True
 ) -> bool:
@@ -91,12 +113,17 @@ def settle(
         lease_token=NULL,lease_until=NULL,error=NULL,result=cast(:rows as jsonb),finished_at=now()"""
     )
     with transaction() as conn:
-        return (
+        row = (
             conn.execute(
-                text(sql + FENCE), {**job, "rows": result, "reason": error, "transient": transient}
-            ).rowcount
-            == 1
+                text(sql + FENCE + " RETURNING *"),
+                {**job, "rows": result, "reason": error, "transient": transient},
+            )
+            .mappings()
+            .first()
         )
+        if row:
+            attempt_event(conn, dict(row))
+        return bool(row)
 
 
 def sweep(task_id: str | None = None) -> None:
@@ -110,7 +137,13 @@ def sweep(task_id: str | None = None) -> None:
             ("NO_PROGRESS", "status='running' AND started_at<=now()-interval '5 minutes'"),
             ("LEASE_EXPIRED", "status='running' AND lease_until<=now()"),
         ]:
-            conn.execute(
-                text(RETRY_SQL + " WHERE " + condition + restriction),
-                {"task": task_id, "transient": reason != "DEADLINE", "reason": reason},
+            rows = (
+                conn.execute(
+                    text(RETRY_SQL + " WHERE " + condition + restriction + " RETURNING *"),
+                    {"task": task_id, "transient": reason != "DEADLINE", "reason": reason},
+                )
+                .mappings()
+                .all()
             )
+            for row in rows:
+                attempt_event(conn, dict(row))

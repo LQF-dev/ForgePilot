@@ -164,6 +164,15 @@ def test_b04_formal_against_historical_candidate(turn, other_turn):
     assert api.get(URL + "/" + t["id"]).json()["revision"] == current["revision"] + 2
     assert counts(t["id"]) == before
     listed = api.get("/api/v1/reports/sources").json()
+    old = next(o for o in listed if o["ref"] == baseline)
+    new = next(o for o in listed if o["ref"] == formal)
+    assert (old["generation"], old["position"]) == (1, 1)
+    assert old["overview"]["daily_capacity"]["L1"] == 200
+    assert old["overview"]["gaps"] == {"C": 100}
+    assert old["overview"]["produced"] == 700
+    assert new["overview"]["daily_capacity"]["L1"] == 250
+    assert new["overview"]["produced"] == new["overview"]["demand"] == 800
+    assert new["overview"]["shortage"] == 0
     assert len(listed) == 4 and {tuple(sorted(r["ref"].items())) for r in listed} == {
         tuple(sorted(ref.items()))
         for ref in (formal, baseline, candidate(t, 0), candidate(current))
@@ -197,6 +206,8 @@ def test_private_trial_and_corruption(turn):
     listed = api.get("/api/v1/reports/sources").json()
     assert all(r["simulation"] for r in listed) and ref in [r["ref"] for r in listed]
     trial = report(api, ref)["target"]
+    overview = next(o["overview"] for o in listed if o["ref"] == ref)
+    assert overview["demand"] == trial["indicators"]["summary"]["demand"]
     assert trial["source"]["simulation"] and trial["source"]["input_id"].startswith("trial-")
     assert trial["indicators"]["products"]["A"]["demand"] == 350
     with engine.begin() as c:
@@ -206,4 +217,6 @@ def test_private_trial_and_corruption(turn):
             ),
             ref,
         )
+    damaged = api.get("/api/v1/reports/sources").json()
+    assert next(o["overview"] for o in damaged if o["ref"] == ref) is None
     assert api.post(REPORT, json={"target": ref}).status_code == 409

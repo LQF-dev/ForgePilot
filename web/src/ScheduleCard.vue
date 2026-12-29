@@ -20,9 +20,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   anchor: [ref: { id: string; revision: number }];
   scroll: [];
-  applied:[month:string];
-  changed:[];
-  open:[];
+  applied: [month: string];
+  changed: [];
+  open: [];
 }>();
 const p = computed(() => props.turn.schedule!);
 const task = ref<Task>(),
@@ -101,7 +101,8 @@ function stop() {
   stream?.close();
   clearTimeout(timer);
 }
-function open() {emit("open");
+function open() {
+  emit("open");
   if (p.value.task_id)
     localStorage.setItem("fp.planning." + props.username, p.value.task_id);
   location.hash = "planning/" + (p.value.task_id || "");
@@ -194,13 +195,13 @@ async function act(
         },
       );
       if (tid === props.turn.id) props.turn.schedule = result;
-      if(action==="apply")emit("applied",p.value.month.slice(0,7))
+      if (action === "apply") emit("applied", p.value.month.slice(0, 7));
       if (action === "apply" || action === "discard") {
         if (source)
           source.status = action === "apply" ? "applied" : "cancelled";
       }
     }
-    emit("changed")
+    emit("changed");
   } catch (e) {
     error.value = (e as Error).message;
   } finally {

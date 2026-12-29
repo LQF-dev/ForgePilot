@@ -111,6 +111,7 @@ def remember(store: Store, tid: UUID, card: Doc) -> None:
 @router.post("/turns/{tid}/report")
 def submit(request: Request, tid: UUID, body: Selection) -> Doc:
     with session(request, write=True) as store:
+        store.source_turn = tid
         row = turn(store, tid)
         card = row["report"]
         if card["action"] != "create":
@@ -189,6 +190,7 @@ def link(request: Request, tid: UUID, rid: Id) -> Doc:
 @router.post("/turns/{tid}/report/{rid}/retry")
 def retry(request: Request, tid: UUID, rid: Id, body: Retry) -> Doc:
     with session(request, write=True) as store:
+        store.source_turn = tid
         row = turn(store, tid)
         if row["report"].get("rid") != rid:
             raise Rejected("当前卡片已切换，请刷新")

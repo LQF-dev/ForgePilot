@@ -6,6 +6,7 @@ import time
 import httpx
 
 from app.model_settings import ENDPOINTS, setting
+from app.spans import model_call
 
 from .analysis import Catalog, Outline
 
@@ -48,14 +49,18 @@ def select(catalog: Catalog) -> tuple[Outline, str]:
         body["thinking"] = {"type": "disabled"}
     deadline = time.monotonic() + 15
     try:
-        with httpx.stream(
-            "POST",
-            ENDPOINTS["deepseek"],
-            headers={"Authorization": "Bearer " + key},
-            json=body,
-            timeout=httpx.Timeout(12, connect=4),
-            trust_env=False,
-        ) as response:
+        usage: dict[str, int] = {}
+        with (
+            model_call("deepseek", model, "报告摘要", usage),
+            httpx.stream(
+                "POST",
+                ENDPOINTS["deepseek"],
+                headers={"Authorization": "Bearer " + key},
+                json=body,
+                timeout=httpx.Timeout(12, connect=4),
+                trust_env=False,
+            ) as response,
+        ):
             response.raise_for_status()
             data = bytearray()
             for chunk in response.iter_bytes():
@@ -64,7 +69,16 @@ def select(catalog: Catalog) -> tuple[Outline, str]:
                 if len(data) + len(chunk) > 65536:
                     raise Unavailable("invalid_output")
                 data.extend(chunk)
-        choice = json.loads(data)["choices"][0]
+            result = json.loads(data)
+            counts = result.get("usage") or {}
+            for src, dst in [
+                ("prompt_tokens", "input"),
+                ("completion_tokens", "output"),
+                ("total_tokens", "total"),
+            ]:
+                if isinstance(counts.get(src), int):
+                    usage[dst] = counts[src]
+            choice = result["choices"][0]
         if choice["finish_reason"] != "stop" or not isinstance(choice["message"]["content"], str):
             raise Unavailable("invalid_output")
         return Outline.model_validate_json(choice["message"]["content"]), model

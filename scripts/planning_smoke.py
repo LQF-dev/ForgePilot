@@ -148,6 +148,14 @@ def exercise():
             page.locator("dialog input").last.check()
             click("确认写入正式计划")
             expect(page.locator(".successnote").first).to_contain_text("当月正式计划")
+            click("后台生成报告")
+            page.get_by_role("link", name="在报告中心查看 →").click()
+            expect(page.locator(".rc-heading")).to_contain_text("已完成", timeout=30000)
+            expect(page.locator(".rc-view")).to_contain_text("需求量")
+            assert page.locator("a[download]").count() == 0
+            click("← 返回报告列表")
+            click("阅读报告")
+            expect(page.locator(".rc-view")).to_contain_text("需求量")
             assert not errors, errors
             assert 200 in streams, streams
             print("Planning smoke passed", streams)

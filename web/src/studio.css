@@ -830,3 +830,57 @@ select {
     max-width: 100%;
   }
 }
+
+.quick-links {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.quick-links a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.quick-links a:hover {
+  text-decoration: underline;
+}
+.business .inputs .data-title .versions select {
+  max-width: min(260px, 65vw);
+}
+.topline .space-id {
+  max-width: 260px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.business .listing .box > .rowline {
+  gap: 10px;
+}
+.business .inputs .card .bar button {
+  white-space: nowrap;
+}
+.workspace .chat > .grip button:enabled:hover {
+  background: #ffffff26;
+  color: white;
+}
+.workspace .chat > .grip,
+.workspace .modelbar,
+.workspace .pageInfo,
+.workspace .chat .bottom {
+  flex-shrink: 0;
+}
+@media (max-height: 550px) {
+  .workspace .chat > .grip {
+    height: 42px;
+  }
+  .chat .bottom small {
+    margin: 2px 0;
+  }
+  .workspace .composer {
+    padding: 3px;
+  }
+  .modelbar {
+    padding: 2px 12px;
+  }
+  .workspace .chat .pageInfo {
+    padding: 3px 10px;
+  }
+}

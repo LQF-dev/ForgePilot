@@ -246,8 +246,6 @@ const suggestions = computed(() => {
     "把2027年1月产品A的需求改为350件",
     "2027年1月哪些天开工？",
     "查询2027年1月产品优先级",
-    "打开排程管理",
-    "打开报告中心",
   ].map((s) => s.replace("2027年1月", scope));
 });
 let source: EventSource | undefined,
@@ -265,6 +263,7 @@ let retry:
   | undefined;
 
 function reset() {
+  creating = undefined;
   general.value = false;
   source?.close();
   version++;
@@ -313,21 +312,39 @@ function search() {
   clearTimeout(timer);
   timer = window.setTimeout(() => attempt(list), 250);
 }
-async function planningConversation() {
+let creating: Promise<Conversation> | undefined;
+async function ensureConversation(title: string) {
   if (current.value) return current.value;
-  const chat = await api<Conversation>("/conversations", "POST", {
-    title: "生产排程",
-  });
-  current.value = chat.id;
+  const request = (creating ??= api<Conversation>("/conversations", "POST", {
+    title,
+  }));
+  const generation = version;
+  try {
+    const chat = await request;
+    if (generation !== version || !me.value)
+      throw new Error("会话已切换，请重试");
+    current.value = chat.id;
+    return chat.id;
+  } finally {
+    if (creating === request) creating = undefined;
+  }
+}
+async function planningConversation() {
+  const cid = await ensureConversation("生产排程");
   await list();
-  return chat.id;
+  if (!me.value || current.value !== cid) throw new Error("会话已切换，请重试");
+  return cid;
 }
 async function boot() {
   me.value = await api<Identity>("/me");
   route();
   if (!allowed("chat.use")) return;
   await list();
-  if (conversations.value.length) await openChat(conversations.value[0].id);
+  if (conversations.value.length) {
+    await openChat(conversations.value[0].id);
+    if (assistant.value && large.value && inputsPage.value)
+      general.value = true;
+  }
 }
 async function auth() {
   if (busy.value) return;
@@ -349,7 +366,7 @@ async function auth() {
   busy.value = false;
 }
 async function logout() {
-  if (!canLeave()) return;
+  if (inputs.value?.saving || !canLeave()) return;
   await api("/auth/logout", "POST");
   history.replaceState(null, "", location.pathname);
   expire();
@@ -360,10 +377,16 @@ function scroll(force = false) {
     void nextTick(() => (el.scrollTop = el.scrollHeight));
 }
 const inputs = ref<InstanceType<typeof Inputs>>();
-const planner=ref<InstanceType<typeof Planning>>()
-const archive=ref<InstanceType<typeof Reports>>()
-function refreshActiveView(){planner.value?.refresh();archive.value?.refresh()}
-function changedMonth(month:string){refreshMonth.value=month;refreshTick.value++}
+const planner = ref<InstanceType<typeof Planning>>();
+const archive = ref<InstanceType<typeof Reports>>();
+function refreshActiveView() {
+  planner.value?.refresh();
+  archive.value?.refresh();
+}
+function changedMonth(month: string) {
+  refreshMonth.value = month;
+  refreshTick.value++;
+}
 
 async function perform(
   action: PageAction,
@@ -388,10 +411,13 @@ async function perform(
         me.value?.permissions.includes(permission) &&
         !members.value
       ) {
-        const previous=screen.value
-        history.pushState(null,"","#"+target)
-        route()
-        if(previous===target){planner.value?.followHash();archive.value?.route()}
+        const previous = screen.value;
+        history.pushState(null, "", "#" + target);
+        route();
+        if (previous === target) {
+          planner.value?.followHash();
+          archive.value?.route();
+        }
 
         await nextTick();
         if (valid() && (target === "planning" ? planning.value : reports.value))
@@ -490,14 +516,7 @@ async function send() {
   if (usingPage.value && !page_context) return;
   busy.value = true;
   await attempt(async () => {
-    if (!current.value) {
-      current.value = (
-        await api<{ id: string }>("/conversations", "POST", {
-          title: text.slice(0, 36),
-        })
-      ).id;
-    }
-    const cid = current.value;
+    const cid = await ensureConversation(text.slice(0, 36));
     if (
       !retry ||
       retry.cid !== cid ||
@@ -519,6 +538,7 @@ async function send() {
       { question: text, provider: provider.value, page_context, schedule_ref },
       retry.key,
     );
+    if (!me.value || current.value !== cid) return;
     draft.value = "";
     retry = undefined;
     query.value = "";
@@ -657,7 +677,8 @@ onUnmounted(() => {
     <Workspace :me="me" :route="screen" @logout="attempt(logout)">
       <Members v-if="members" :me="me" :view="screen" />
       <Overview v-else-if="screen === 'overview'" />
-      <Reports ref="archive"
+      <Reports
+        ref="archive"
         v-else-if="reports"
         :writable="allowed('reports.generate')"
         :conversation="planningConversation"
@@ -669,7 +690,8 @@ onUnmounted(() => {
         :writable="allowed('reports.generate')"
         @ask="showAssistant"
       />
-      <Planning ref="planner"
+      <Planning
+        ref="planner"
         v-else-if="planning"
         :key="screen"
         :view="screen"
@@ -822,6 +844,20 @@ onUnmounted(() => {
                     : "从一条生产需求或一个产能问题开始。"
                 }}
               </p>
+              <div class="quick-links" v-if="!page || page.form === 'closed'">
+                <a
+                  v-if="allowed('tasks.read')"
+                  href="#planning"
+                  @click="large = false"
+                  >排程管理 ↗</a
+                >
+                <a
+                  v-if="allowed('reports.read')"
+                  href="#reports"
+                  @click="large = false"
+                  >报告中心 ↗</a
+                >
+              </div>
               <button
                 v-for="s in usingPage
                   ? [
@@ -885,7 +921,14 @@ onUnmounted(() => {
                 :tid="t.id"
                 :card="t.report"
                 :latest="latestReport === t.id"
-                @bound="t.report.rid = $event;refreshActiveView()" @open="assistant=false;large=false"
+                @bound="
+                  t.report.rid = $event;
+                  refreshActiveView();
+                "
+                @open="
+                  assistant = false;
+                  large = false;
+                "
                 :blocked="
                   !allowed('reports.generate') ||
                   !!active ||
@@ -904,7 +947,13 @@ onUnmounted(() => {
                 :blocked="
                   !allowed('tasks.write') || !!active || busy || blockedContext
                 "
-                @anchor="anchor = $event" @applied="changedMonth" @open="assistant=false;large=false" @changed="refreshActiveView"
+                @anchor="anchor = $event"
+                @applied="changedMonth"
+                @open="
+                  assistant = false;
+                  large = false;
+                "
+                @changed="refreshActiveView"
                 @scroll="scroll(true)"
               />
               <DraftCard

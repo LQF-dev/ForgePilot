@@ -25,7 +25,7 @@ def required(request: Request) -> set[str]:
     read = request.method == "GET"
     if route == "me":
         return set()
-    if route in ("monitor", "monitor/{ref}") and read:
+    if route in ("monitor", "monitor/{ref}", "monitor/explorer/view") and read:
         return {"monitor.read"}
     if route == "audit" and read:
         return {"audit.read"}

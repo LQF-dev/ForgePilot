@@ -13,6 +13,15 @@ from app.db import engine, verify_target
 
 router = APIRouter(prefix="/api/v1/audit")
 FIELDS = {
+    "started_ms",
+    "elapsed_ms",
+    "model",
+    "input_tokens",
+    "output_tokens",
+    "operation_id",
+    "strategy",
+    "error_code",
+    "owner",
     "month",
     "kind",
     "version",

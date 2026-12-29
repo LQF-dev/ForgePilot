@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from "vue";
+import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import type { Identity } from "./api";
 import Icon from "./Icon.vue";
 const roles: Record<string, string> = {
@@ -71,6 +71,12 @@ const tabs = ref<string[]>([]),
   expanded = ref(""),
   collapsed = ref(innerWidth < 801),
   profile = ref(false);
+const narrow = window.matchMedia("(max-width: 800px)");
+function resizeMenu() {
+  collapsed.value = narrow.matches;
+}
+narrow.addEventListener("change", resizeMenu);
+onUnmounted(() => narrow.removeEventListener("change", resizeMenu));
 let pendingClose = "";
 const business = ref<HTMLElement>();
 watch(

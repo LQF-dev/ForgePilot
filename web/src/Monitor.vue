@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from "vue";
+import RunExplorer from "./RunExplorer.vue";
 import { api } from "./api";
 type Req = {
   trace_id: string;
@@ -70,6 +71,9 @@ type Trace = {
   }[];
   truncated: boolean;
 };
+const tabs = ["会话监控", "排程监控", "模型调用", "系统指标", "原始请求"];
+const tab = ref(0),
+  revision = ref(0);
 const data = ref<Snapshot>(),
   trace = ref<Trace>(),
   minutes = ref(60),
@@ -123,6 +127,7 @@ async function refresh() {
   try {
     data.value = await api<Snapshot>("/monitor?minutes=" + minutes.value);
     error.value = "";
+    revision.value++;
     updated.value = new Date().toLocaleTimeString();
   } catch (e) {
     error.value = e instanceof Error ? e.message : "读取失败";
@@ -185,81 +190,131 @@ onUnmounted(() => window.clearInterval(timer));
         ><span>最长就绪等待 {{ data.live.oldest }} 秒</span>
       </div>
       <p v-for="alert in data.alerts" :key="alert" role="alert">{{ alert }}</p>
-      <div class="cards">
-        <article v-for="item in cards" :key="item[0]">
-          <span>{{ item[0] }}</span><b>{{ item[1] }}</b
-          ><small>{{ item[2] }}</small>
-        </article>
-      </div>
-      <p>
-        配置 {{ data.config.version }} ·
-        {{ data.config.solver === "local" ? "本地排程" : "外部排程" }} · 算法
-        {{ data.config.algorithm }} · {{ data.config.providers.join(" / ") }}
-      </p>
-      <form id="trace-form" @submit.prevent="lookup(key)">
-        <input
-          required
-          v-model="key"
-          placeholder="输入请求追踪编号、聊天轮次、任务或报告编号"
-          aria-label="追踪编号"
-        /><button :disabled="looking">查链路</button>
-      </form>
-      <p v-if="lookupError" role="alert">{{ lookupError }}</p>
-      <article v-if="trace">
+      <nav class="monitor-tabs">
         <button
-          class="close"
-          @click="
-            trace = undefined;
-            key = '';
-          "
+          v-for="(name, i) in tabs"
+          :key="name"
+          :aria-pressed="tab === i"
+          @click="tab = i"
         >
-          收起
+          {{ name }}
         </button>
-        <h3>链路详情</h3>
-        <p v-if="trace.request">
-          {{ trace.request.method }} {{ trace.request.route }} ·
-          {{ trace.request.status }} · {{ ms(trace.request.elapsed_ms) }} · 配置
-          {{ trace.request.config_version }}
+      </nav>
+      <RunExplorer
+        v-if="tab < 3"
+        :key="tab"
+        :mode="['chat', 'plans', 'models'][tab]!"
+        :minutes="minutes"
+        :revision="revision"
+        @lookup="
+          (id) => {
+            tab = 4;
+            lookup(id);
+          }
+        "
+      />
+      <template v-if="tab === 3">
+        <div class="cards">
+          <article v-for="item in cards" :key="item[0]">
+            <span>{{ item[0] }}</span><b>{{ item[1] }}</b
+            ><small>{{ item[2] }}</small>
+          </article>
+        </div>
+        <p>
+          配置 {{ data.config.version }} ·
+          {{ data.config.solver === "local" ? "本地排程" : "外部排程" }} · 算法
+          {{ data.config.algorithm }} · {{ data.config.providers.join(" / ") }}
         </p>
-        <p v-if="trace.truncated">仅显示最近 100 条事件</p>
-        <p v-if="!trace.events.length && !trace.jobs.length">
-          该请求没有关联业务事件。
-        </p>
-        <details v-for="(e, i) in trace.events" :key="i">
-          <summary>
-            {{ stamp(e.occurred_at) }} · {{ e.origin }} · {{ e.action }}
-            {{ e.details.tool || "" }} · {{ e.outcome }}
-          </summary>
-          <div>资源 {{ e.resource }}<br />追踪 {{ e.trace_id }}</div>
-          <pre>{{ JSON.stringify(e.details, null, 2) }}</pre>
-        </details>
-        <h3 v-if="trace.jobs.length">策略作业 · 最近 60 条以内</h3>
-        <p v-for="j in trace.jobs" :key="j.operation_id + j.strategy">
-          r{{ j.task_revision }} · {{ j.strategy }} · 第 {{ j.attempt }} 次 ·
-          {{ j.status }} · {{ ms(j.elapsed_ms) }}<br /><small>{{
-            j.operation_id
-          }}</small>
-        </p>
-      </article>
-      <h2>最近请求</h2>
-      <small>点击一行查看追踪详情，最多显示 30 条</small>
-      <p v-if="!data.recent.length">当前时间段暂无请求。</p>
-      <button
-        class="request"
-        v-for="r in data.recent"
-        :key="r.trace_id"
-        @click="lookup(r.trace_id)"
-      >
-        <span>{{ stamp(r.recorded_at) }}</span><strong
-          >{{ r.method }} {{ r.route }}</strong
-        ><span :class="{ bad: r.status >= 400 }"
-          >{{ r.status }} · {{ ms(r.elapsed_ms) }}</span
-        ><small>{{ r.trace_id }}</small>
-      </button>
+      </template>
+      <template v-if="tab === 4">
+        <form id="trace-form" @submit.prevent="lookup(key)">
+          <input
+            required
+            v-model="key"
+            placeholder="输入请求追踪编号、聊天轮次、任务或报告编号"
+            aria-label="追踪编号"
+          /><button :disabled="looking">查链路</button>
+        </form>
+        <p v-if="lookupError" role="alert">{{ lookupError }}</p>
+        <article v-if="trace">
+          <button
+            class="close"
+            @click="
+              trace = undefined;
+              key = '';
+            "
+          >
+            收起
+          </button>
+          <h3>链路详情</h3>
+          <p v-if="trace.request">
+            {{ trace.request.method }} {{ trace.request.route }} ·
+            {{ trace.request.status }} · {{ ms(trace.request.elapsed_ms) }} ·
+            配置
+            {{ trace.request.config_version }}
+          </p>
+          <p v-if="trace.truncated">仅显示最近 100 条事件</p>
+          <p v-if="!trace.events.length && !trace.jobs.length">
+            该请求没有关联业务事件。
+          </p>
+          <details v-for="(e, i) in trace.events" :key="i">
+            <summary>
+              {{ stamp(e.occurred_at) }} · {{ e.origin }} · {{ e.action }}
+              {{ e.details.tool || "" }} · {{ e.outcome }}
+            </summary>
+            <div>资源 {{ e.resource }}<br />追踪 {{ e.trace_id }}</div>
+            <pre>{{ JSON.stringify(e.details, null, 2) }}</pre>
+          </details>
+          <h3 v-if="trace.jobs.length">策略作业 · 最近 60 条以内</h3>
+          <p v-for="j in trace.jobs" :key="j.operation_id + j.strategy">
+            r{{ j.task_revision }} · {{ j.strategy }} · 第 {{ j.attempt }} 次 ·
+            {{ j.status }} · {{ ms(j.elapsed_ms) }}<br /><small>{{
+              j.operation_id
+            }}</small>
+          </p>
+        </article>
+        <h2>最近请求</h2>
+        <small>点击一行查看追踪详情，最多显示 30 条</small>
+        <p v-if="!data.recent.length">当前时间段暂无请求。</p>
+        <button
+          class="request"
+          v-for="r in data.recent"
+          :key="r.trace_id"
+          @click="lookup(r.trace_id)"
+        >
+          <span>{{ stamp(r.recorded_at) }}</span><strong
+            >{{ r.method }} {{ r.route }}</strong
+          ><span :class="{ bad: r.status >= 400 }"
+            >{{ r.status }} · {{ ms(r.elapsed_ms) }}</span
+          ><small>{{ r.trace_id }}</small>
+        </button>
+      </template>
     </template>
   </div>
 </template>
 <style scoped>
+.monitor-tabs {
+  display: flex;
+  gap: 16px;
+  border-bottom: 1px solid #d8e6e2;
+  overflow: auto;
+  margin: 16px 0;
+}
+.monitor-tabs button {
+  background: none;
+  color: #476760;
+  white-space: nowrap;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  padding: 12px 6px;
+}
+.monitor-tabs button[aria-pressed="true"] {
+  color: #006b5e;
+  font-weight: 700;
+  border-color: #008678;
+}
+
 .monitor {
   overflow-wrap: anywhere;
 }

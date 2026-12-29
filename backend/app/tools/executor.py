@@ -138,7 +138,12 @@ def execute(tid: UUID, calls: list[tuple[str, dict[str, Any]]]) -> list[dict[str
         tid,
         "tool.result",
         [
-            {"id": i, "result": result, "batch_ms": elapsed}
+            {
+                "id": i,
+                "result": result,
+                "batch_ms": elapsed,
+                **({"timing_ms": result.pop("timing_ms")} if "timing_ms" in result else {}),
+            }
             for i, result in zip(ids, results, strict=True)
         ],
     )
@@ -201,6 +206,7 @@ def run_batch(tid: UUID, parsed: list[Parsed]) -> list[dict[str, Any]]:
             result = preview(conn, tid, params, previews)
             return [result for _ in parsed]
         for name, kind, args in parsed:
+            began = time.time_ns() // 1000000
             params = scope(conn, str(uid), args["month"])
             same_page_month = ctx and ctx["month"] == args["month"]
             if same_page_month and ctx["version"] != current(conn, params):
@@ -220,6 +226,7 @@ def run_batch(tid: UUID, parsed: list[Parsed]) -> list[dict[str, Any]]:
             result = summarize(kind, args, rows)
             if same_page_month:
                 result["page_version"] = ctx["version"]
+            result["timing_ms"] = [began, time.time_ns() // 1000000]
             results.append(result)
             logging.getLogger(__name__).info(
                 "turn=%s tool=%s matched=%s", tid, name, result["matched"]

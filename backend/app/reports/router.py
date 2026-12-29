@@ -13,7 +13,7 @@ from .export import MIME, ExportRequest, render
 from .jobs import download
 from .models import PreviewRequest, ReportData
 from .pdf import FontUnavailable
-from .sources import build, choices
+from .sources import build, display_choices
 
 router = APIRouter(prefix="/api/v1/reports", tags=["排程报告"])
 
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/v1/reports", tags=["排程报告"])
 def sources(request: Request) -> list[Doc]:
     """Offer each generation and confirmation, without listing identical copies from select/finish."""
     with session(request) as store:
-        return choices(store)
+        return display_choices(store)
 
 
 @router.post("/preview")
@@ -37,7 +37,10 @@ def analysis(request: Request, body: AnalysisRequest) -> AnalyzedReport:
     """Resolve and validate all facts before releasing the connection and requesting analysis."""
     with session(request) as store:
         report = build(store, body)
-    return analyze(report, body.provider)
+    from app.spans import target
+
+    with target("user", store.user):
+        return analyze(report, body.provider)
 
 
 @router.post(

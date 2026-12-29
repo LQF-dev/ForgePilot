@@ -94,3 +94,22 @@ def test_percentile_and_retention(turn):
             conn.scalar(text("SELECT count(*) FROM runtime_request WHERE actor_id=:u"), {"u": turn})
             == 10
         )
+
+
+def test_explorer_scope_and_nodes(turn, other_turn):
+    client, _ = setup_turn(turn)
+    task = comparison(client, turn)
+    route = URL + "/explorer/view"
+    listing = client.get(route).json()
+    assert listing["items"][0]["id"] == str(turn)
+    nodes = client.get(route, params={"conversation": str(turn)}).json()["nodes"]
+    assert len([n for n in nodes if n["kind"] == "tool"]) == 4
+    assert all(n["start"] is not None for n in nodes if n["kind"] == "tool")
+    assert all(not n["parent"] or n["parent"] in {p["id"] for p in nodes} for n in nodes)
+    assert "review_token" not in str(nodes)
+    assert "lease_token" not in str(nodes)
+    outsider = login(other_turn)
+    for params in [{"conversation": str(turn)}, {"task": task["id"]}]:
+        assert outsider.get(route, params=params).status_code == 404
+    demote(turn)
+    assert client.get(route).status_code == 403

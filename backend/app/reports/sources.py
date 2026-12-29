@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.planning.models import Task
 from app.planning.store import Doc, Store, encode
 from app.scheduling.inputs import freeze
-from app.scheduling.validation import Allocation, InvalidPlan
+from app.scheduling.validation import Allocation, InvalidPlan, validate
 
 from .metrics import calculate, compare
 from .models import PlanRef, PreviewRequest, Reference, ReportData, Section, Source
@@ -162,8 +162,60 @@ def choices(store: Store) -> list[Doc]:
                     "simulation": state["simulation"],
                     "task_id": row.task_id,
                     "revision": row.revision,
+                    "generation": state["generation"],
+                    "candidate_id": cid,
+                    "position": state["candidate_ids"].index(cid),
                     "created_at": row.created_at,
                     "strategies": row.labels.get(cid, []),
                 }
             )
     return result
+
+
+def display_choices(store: Store) -> list[Doc]:
+    """Batch load historical totals only for the UI, not for chat resolution."""
+    options = choices(store)
+    if not options:
+        return []
+    rows = store.conn.execute(
+        text("""SELECT c.task_id,c.id,c.input_id,c.generation,c.details,i.version,
+            i.month,i.snapshot
+        FROM planning_candidate c JOIN planning_task t ON t.id=c.task_id
+        JOIN planning_input i ON i.workspace_id=t.workspace_id AND i.id=c.input_id
+        WHERE t.user_id=:user AND t.workspace_id=:space AND c.id=ANY(:ids)"""),
+        {
+            "user": store.user,
+            "space": store.space,
+            "ids": list({o["candidate_id"] for o in options}),
+        },
+    )
+    summaries = {}
+    for row in rows:
+        month = row.month.isoformat()[:7]
+        try:
+            data = freeze(month, row.version, row.snapshot)
+            metrics = validate(data, ALLOCATIONS.validate_json(encode(row.details), strict=True))
+        except (ValueError, TypeError, AttributeError, KeyError):
+            # A damaged archive should not hide unrelated choices.
+            continue
+        if not metrics.produced:
+            continue
+        summaries[row.task_id, row.id, row.input_id, row.generation, month] = {
+            "demand": data.demand,
+            "produced": metrics.produced,
+            "shortage": metrics.shortage,
+            "gaps": {k: v for k, v in metrics.gaps.items() if v},
+            "daily_capacity": {line.code: line.daily_capacity for line in data.lines},
+            "working_days": len(data.days),
+        }
+    for option in options:
+        option["overview"] = summaries.get(
+            (
+                option["task_id"],
+                option["candidate_id"],
+                option["input_id"],
+                option["generation"],
+                option["month"],
+            )
+        )
+    return options

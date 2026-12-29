@@ -67,7 +67,7 @@ onMounted(() => run(refresh));
 </script>
 <template>
   <div class="access">
-    <section>
+    <section :class="{ monitoring: view === 'monitor' }">
       <Monitor
         v-if="view === 'monitor' && me.permissions.includes('monitor.read')"
       />
@@ -151,6 +151,10 @@ onMounted(() => run(refresh));
   overflow: auto;
   background: #f3f7f6;
   color: #173c38;
+}
+section.monitoring {
+  max-width: 1660px;
+  padding: 18px 2vw;
 }
 section {
   max-width: 1080px;

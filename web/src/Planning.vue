@@ -60,8 +60,8 @@ const filtered = computed(() =>
 );
 async function showList() {
   stop();
+  if (!listMode.value) scrollArea.value?.scrollTo(0, 0);
   listMode.value = true;
-  scrollArea.value?.scrollTo(0, 0);
   loading.value = true;
   error.value = "";
   const n = epoch;
@@ -304,12 +304,13 @@ function confirmPlan() {
     accept_replacement: replace.value,
   });
 }
-function refresh(){
- if(busy.value||loading.value||dialog.value?.open)return
- if(listMode.value)void showList()
- else if(mode.value==='read'&&task.value&&!task.value.historical)void read(task.value.id)
+function refresh() {
+  if (busy.value || loading.value || dialog.value?.open) return;
+  if (listMode.value) void showList();
+  else if (mode.value === "read" && task.value && !task.value.historical)
+    void read(task.value.id);
 }
-defineExpose({refresh,followHash})
+defineExpose({ refresh, followHash });
 onMounted(() => {
   followHash();
   window.addEventListener("hashchange", followHash);

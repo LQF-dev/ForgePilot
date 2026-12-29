@@ -1,19 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { api } from "./api";
-import { strategies } from "./planning";
+import ReportSourcePicker, {
+  type ReportChoice as Source,
+} from "./ReportSourcePicker.vue";
 defineProps<{ writable: boolean }>();
 defineEmits<{ ask: [text: string] }>();
-type Source = {
-  key: string;
-  ref: Record<string, unknown>;
-  month: string;
-  version: number | null;
-  strategies: string[];
-  task_id: string;
-  revision: number;
-  simulation: boolean;
-};
 type Summary = Record<string, number | null>;
 type Section = { indicators: { summary: Summary } };
 type Preview = {
@@ -27,14 +19,10 @@ const sources = ref<Source[]>([]),
   result = ref<Preview>(),
   error = ref(""),
   loading = ref(false);
-const label = (s: Source) =>
-  [
-    s.month,
-    s.version ? "正式 V" + s.version : s.simulation ? "私有试算" : "候选方案",
-    s.strategies.map((x) => strategies[x]).join(" / "),
-    "#" + s.task_id.slice(0, 8),
-    "r" + s.revision,
-  ].join(" · ");
+watch([target, baseline], () => {
+  result.value = undefined;
+  error.value = "";
+});
 const metrics = [
   ["月需求量", "demand"],
   ["理论产能", "capacity"],
@@ -93,24 +81,22 @@ onMounted(refresh);
       <div class="spacer" />
       <button :disabled="loading" @click="refresh">刷新来源</button>
     </div>
-    <div class="box" @change="result = undefined">
+    <div class="box">
+      <div class="source-pair">
+        <ReportSourcePicker
+          v-model="baseline"
+          label="基准版本"
+          :options="sources"
+          :disabled="loading"
+        />
+        <ReportSourcePicker
+          v-model="target"
+          label="目标版本"
+          :options="sources"
+          :disabled="loading"
+        />
+      </div>
       <div class="rowline">
-        <label v-for="side in ['基准版本', '目标版本']" :key="side"
-          >{{ side }}
-          <select
-            :disabled="loading"
-            :value="side === '基准版本' ? baseline : target"
-            @change="
-              side === '基准版本'
-                ? (baseline = ($event.target as HTMLSelectElement).value)
-                : (target = ($event.target as HTMLSelectElement).value)
-            "
-          >
-            <option v-for="s in sources" :key="s.key" :value="s.key">
-              {{ label(s) }}
-            </option>
-          </select></label
-        >
         <button
           class="primary"
           :disabled="loading || !target || !baseline || baseline === target"
@@ -225,5 +211,14 @@ label {
 }
 .box .rowline {
   padding: 0 0 16px;
+}
+</style>
+
+<style scoped>
+.source-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 0 16px;
+  align-items: start;
 }
 </style>

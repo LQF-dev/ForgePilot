@@ -30,6 +30,7 @@ interface Statement {
 interface Source {
   plan_id: string | null;
   input_id: string;
+  generation: number;
   revision: number;
   month: string;
   plan_version: number | null;
