@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
@@ -24,6 +25,8 @@ from app.pages import PAGES, PageContext, context_reply, resolve
 from app.planning.assistant import Anchor
 from app.planning.decisions import Choice, decide
 from app.providers import models
+from app.turn_timeout import expire_turns
+from app.worker_health import require_worker
 
 router = APIRouter(prefix="/api/v1")
 ACTIVE = ("queued", "streaming")
@@ -179,6 +182,7 @@ def submit(
         )
         if context and not intent(data.question) and context_reply(data.question, context):
             model = "页面状态 · 本地"
+        require_worker(conn)
         tid = uuid4()
         request.state.resource = str(tid)
         anchor = None
@@ -264,9 +268,13 @@ def feedback(request: Request, tid: UUID, data: Rating) -> None:
         )
 
 
-def batch(request: Request, tid: UUID, after: int) -> tuple[str, list[str]]:
-    with engine.connect() as conn:
+def batch(
+    request: Request, tid: UUID, after: int, check_timeout: bool = False
+) -> tuple[str, list[str]]:
+    with engine.begin() as conn:
         status = turn_status(conn, request, tid)
+        if check_timeout and status in ACTIVE and expire_turns(conn, tid):
+            status = "failed"
         rows = conn.execute(
             text(
                 """SELECT e.seq,e.kind,
@@ -290,10 +298,11 @@ async def events(
     request: Request, tid: UUID, after: int = 0, last_event_id: int = Header(0)
 ) -> StreamingResponse:
     cursor = max(0, after, last_event_id)
-    first = await run_in_threadpool(batch, request, tid, cursor)
+    first = await run_in_threadpool(batch, request, tid, cursor, True)
 
     async def deliver() -> AsyncIterator[str]:
         status, frames = first
+        next_check = time.monotonic() + 10
         pos = cursor
         idle = 0
         while True:
@@ -308,7 +317,10 @@ async def events(
                     yield ": heartbeat\n\n"
                 await asyncio.sleep(0.2)
             try:
-                status, frames = await run_in_threadpool(batch, request, tid, pos)
+                check = time.monotonic() >= next_check
+                status, frames = await run_in_threadpool(batch, request, tid, pos, check)
+                if check:
+                    next_check = time.monotonic() + 10
             except HTTPException:
                 yield "event: revoked\ndata: {}\n\n"
                 return

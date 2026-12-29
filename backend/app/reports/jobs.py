@@ -6,6 +6,7 @@ from sqlalchemy import text
 from app.planning.machine import Rejected
 from app.planning.models import Task
 from app.planning.store import Doc, Store, encode
+from app.worker_health import require_worker
 
 from .analysis import Provider
 from .export import Format
@@ -41,6 +42,7 @@ def enqueue(
 
 
 def add_steps(store: Store, rid: str, fmt: Format | None) -> None:
+    require_worker(store.conn)
     steps = ["analysis", "xlsx", "pdf"] if fmt in (None, "both") else ["analysis", fmt]
     store.conn.execute(
         text("INSERT INTO report_job(report_id,step) VALUES(:rid,:step)"),
@@ -49,6 +51,7 @@ def add_steps(store: Store, rid: str, fmt: Format | None) -> None:
 
 
 def requeue(store: Store, rid: str, fmt: Format | None) -> None:
+    require_worker(store.conn)
     changed = store.conn.execute(
         text("""UPDATE report_job SET status='queued',attempt=0,available_at=now(),
         started_at=NULL,heartbeat_at=NULL,finished_at=NULL,error=NULL,owner=NULL
@@ -67,7 +70,9 @@ def progress(store: Store, tid: str, rid: str | None = None) -> list[Doc]:
     rows = store.conn.execute(
         text("""SELECT r.id AS report_id,r.task_revision,r.operation_id,
         j.step,j.status,j.attempt,j.total_attempts,j.error,j.heartbeat_at,
-        j.started_at,j.finished_at,j.lease_until,octet_length(j.content) AS size,
+        j.started_at,j.finished_at,j.lease_until,
+        (j.status='running' AND j.heartbeat_at < now()-interval '30 seconds') AS stale_heartbeat,
+        octet_length(j.content) AS size,
         j.analysis->>'mode' AS analysis_mode,
         CASE WHEN j.status='retry' THEN j.available_at END AS retry_at
         FROM report_run r JOIN report_job j ON j.report_id=r.id

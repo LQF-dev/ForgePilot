@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import JobNotice from "./JobNotice.vue";
+import { offline, progressLabel } from "./workerHealth";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { api } from "./api";
 import { reportSteps, statusText, stamp } from "./planning";
@@ -267,7 +269,7 @@ onUnmounted(() => {
                 <td>{{ r.current_plan ? "当前" : "历史" }}</td>
                 <td>
                   <span class="rc-pill" :class="r.outcome">{{
-                    outcomes[r.outcome]
+                    progressLabel(outcomes[r.outcome], r.status)
                   }}</span>
                 </td>
                 <td>{{ dateLabel(r.created_at) }}</td>
@@ -320,7 +322,7 @@ onUnmounted(() => {
                 <h1>
                   {{ detail.month }} 生产排程报告
                   <span class="rc-pill" :class="detail.outcome">{{
-                    outcomes[detail.outcome]
+                    progressLabel(outcomes[detail.outcome], detail.status)
                   }}</span>
                 </h1>
               </div>
@@ -343,11 +345,16 @@ onUnmounted(() => {
                 <a :href="'#planning/' + detail.task_id">关联任务 ↗</a>
               </div>
             </div>
+            <JobNotice
+              v-if="detail.status === 'running'"
+              :jobs="detail.steps"
+              report
+            />
             <div class="rc-steps" aria-live="polite">
               <div v-for="s in detail.steps" :key="s.step" :class="s.status">
                 <div class="rc-line">
                   <b>{{ reportSteps[s.step] }}</b><span>{{
-                    statusText[s.status]
+                    progressLabel(statusText[s.status], s.status)
                   }}</span>
                 </div>
                 <small
@@ -370,7 +377,7 @@ onUnmounted(() => {
                     s.step !== 'analysis' &&
                     detail.steps[0].status === 'succeeded'
                   "
-                  :disabled="busy"
+                  :disabled="offline || busy"
                   v-show="writable"
                   @click="retry(s.step)"
                 >
@@ -383,7 +390,11 @@ onUnmounted(() => {
                 detail.outcome === "partial"
                   ? "重试会保留已完成的步骤。"
                   : "请检查失败原因，修复后重新提交失败步骤。"
-              }}<button :disabled="busy" v-show="writable" @click="retry()">
+              }}<button
+                :disabled="offline || busy"
+                v-show="writable"
+                @click="retry()"
+              >
                 重试失败步骤
               </button>
             </div>

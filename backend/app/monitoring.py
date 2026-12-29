@@ -16,6 +16,7 @@ from app.auth import identify
 from app.db import engine, verify_target
 from app.providers import models
 from app.scheduling.engine import ALGORITHM_VERSION
+from app.worker_health import ONLINE_SQL
 
 router = APIRouter(prefix="/api/v1/monitor")
 Doc = dict[str, Any]
@@ -105,7 +106,7 @@ def alerts(http: Doc, chat: Doc, live: Doc) -> list[str]:
     return warnings
 
 
-LIVE = """WITH tasks AS (SELECT id,status,state FROM planning_task WHERE workspace_id=:w),
+LIVE = f"""WITH tasks AS (SELECT id,status,state FROM planning_task WHERE workspace_id=:w),
 queue AS (
  SELECT t.status,t.created_at AS due,NULL::timestamptz AS lease,false AS attention,false AS checking
  FROM chat_turn t JOIN conversation c ON c.id=t.conversation_id JOIN chat_user u ON u.id=c.owner_id
@@ -114,7 +115,7 @@ queue AS (
  FROM planning_job j JOIN tasks t ON t.id=j.task_id WHERE j.status IN ('queued','retry','running','unknown') OR j.check_after IS NOT NULL
  UNION ALL SELECT j.status,j.available_at,j.lease_until,false,false FROM report_job j JOIN report_run r ON r.id=j.report_id
  JOIN tasks t ON t.id=r.task_id WHERE j.status IN ('queued','retry','running'))
- SELECT EXISTS(SELECT 1 FROM worker_heartbeat WHERE name='default' AND seen_at>now()-interval '20 seconds') AS worker,
+ SELECT {ONLINE_SQL} AS worker,
  count(*) FILTER(WHERE status='queued') AS queued,count(*) FILTER(WHERE status='retry') AS retry,
  count(*) FILTER(WHERE status IN ('running','streaming')) AS running,
  count(*) FILTER(WHERE attention) AS attention,count(*) FILTER(WHERE checking) AS checking,

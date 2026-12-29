@@ -40,9 +40,32 @@ try:
         processes.append(
             subprocess.Popen(args, cwd=root / folder, env=env if folder == "backend" else None)
         )
-    while all(p.poll() is None for p in processes):
+    # Only the worker can restart independently. API/web failures remain fatal.
+    worker_index = next(i for i, (_, args) in enumerate(services) if args[-1] == "app.worker")
+    started = time.monotonic()
+    retry_at = None
+    delay = 1
+    while all(p.poll() is None for i, p in enumerate(processes) if i != worker_index):
         if stop_file.exists():
             raise SystemExit(0)
+        worker = processes[worker_index]
+        now = time.monotonic()
+        if worker.poll() is not None:
+            if retry_at is None:
+                if now - started >= 60:
+                    delay = 1
+                retry_at = now + delay
+                print(f"Worker exited ({worker.returncode}), restarting in {delay}s", flush=True)
+                delay = min(30, delay * 2)
+            elif now >= retry_at:
+                folder, args = services[worker_index]
+                try:
+                    processes[worker_index] = subprocess.Popen(args, cwd=root / folder, env=env)
+                    started = now
+                except OSError as exc:
+                    started = now
+                    print(f"Worker restart failed: {exc}", flush=True)
+                retry_at = None
         time.sleep(0.5)
     raise SystemExit("Service stopped unexpectedly. Check logs and port conflicts.")
 except KeyboardInterrupt:

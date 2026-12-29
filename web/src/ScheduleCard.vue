@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import JobNotice from "./JobNotice.vue";
+import { offline, progressLabel } from "./workerHealth";
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import { api, type Draft, type Turn, type Schedule } from "./api";
 import {
@@ -237,7 +239,7 @@ onUnmounted(() => {
         <span
           >#{{ current.id.slice(0, 8) }} · r{{ current.revision }} ·
           {{ stageText[current.stage] }} ·
-          {{ statusText[current.status] }}</span
+          {{ progressLabel(statusText[current.status], current.status) }}</span
         ><button
           :disabled="busy"
           @click="
@@ -257,11 +259,13 @@ onUnmounted(() => {
         提议基于 r{{ p.revision }}，任务已更新。请根据下方最新状态重新提问。
       </p>
       <template v-if="current?.status === 'running'">
+        <JobNotice :jobs="jobs" :report="!!jobs[0]?.step" />
         <div v-for="job in jobs" :key="job.step || job.strategy">
           {{
             job.step ? reportSteps[job.step] : strategies[job.strategy ?? ""]
           }}
-          · {{ statusText[job.status] }} · 第 {{ job.attempt }} 次
+          · {{ progressLabel(statusText[job.status], job.status) }} · 第
+          {{ job.attempt }} 次
           <strong v-if="job.attention">请到排程工作台核对外部结果</strong>
         </div>
       </template>
@@ -292,12 +296,12 @@ onUnmounted(() => {
           <button
             v-if="!p.handled && p.action === 'change'"
             class="primary"
-            :disabled="!ready"
+            :disabled="offline || !ready"
             @click="act('trial')"
           >
             仅试算
           </button>
-          <button :disabled="!ready" @click="act('apply', draft)">
+          <button :disabled="offline || !ready" @click="act('apply', draft)">
             保存约束并重算
           </button>
           <button :disabled="!ready" @click="act('discard', draft)">
@@ -316,7 +320,7 @@ onUnmounted(() => {
       <button
         v-if="!p.handled && labels[p.action] && !stale"
         class="primary"
-        :disabled="!ready"
+        :disabled="offline || !ready"
         @click="act('run')"
       >
         {{ labels[p.action] }}

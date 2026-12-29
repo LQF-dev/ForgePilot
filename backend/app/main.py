@@ -17,6 +17,7 @@ from app.planning import router as planning
 from app.reports import chat as report_chat
 from app.reports import router as reports
 from app.scheduling import router as scheduling
+from app.worker_health import worker_state
 
 app = FastAPI(title="ForgePilot", version="0.6.4")
 app.include_router(auth.router)
@@ -76,6 +77,16 @@ def live() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/api/health/worker")
+def worker_health() -> dict[str, str]:
+    try:
+        with engine.connect() as conn:
+            verify_target(conn)
+            return {"state": worker_state(conn)}
+    except (SQLAlchemyError, RuntimeError):
+        raise HTTPException(503, "无法确认后台服务状态") from None
+
+
 @app.get("/api/health/ready")
 def ready() -> dict[str, object]:
     try:
@@ -84,10 +95,7 @@ def ready() -> dict[str, object]:
             revision = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one()
             if revision != "0014":
                 raise RuntimeError("Unexpected revision")
-            worker = conn.exec_driver_sql("""SELECT EXISTS (
-                SELECT 1 FROM worker_heartbeat
-                WHERE name='default' AND seen_at > now() - interval '20 seconds'
-            )""").scalar_one()
+            worker = worker_state(conn) == "online"
             roles = []
             name = None
             if os.getenv("FORGEPILOT_MODE") == "demo":

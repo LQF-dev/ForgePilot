@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import JobNotice from "./JobNotice.vue";
+import { offline, progressLabel } from "./workerHealth";
 import { computed, ref, onMounted, onUnmounted } from "vue";
 import { api } from "./api";
 import {
@@ -386,7 +388,9 @@ onUnmounted(() => {
                   <td>r{{ t.revision }}</td>
                   <td>{{ stageText[t.stage] }}</td>
                   <td>
-                    <em :class="t.status">{{ statusText[t.status] }}</em>
+                    <em :class="t.status">{{
+                      progressLabel(statusText[t.status], t.status)
+                    }}</em>
                   </td>
                   <td>{{ stamp(t.updated_at) }}</td>
                   <td><button @click.stop="read(t.id)">查看详情</button></td>
@@ -458,6 +462,11 @@ onUnmounted(() => {
             暂无本人排程任务，当前角色仅可查看。
           </div>
           <template v-else-if="task">
+            <JobNotice
+              v-if="task.status === 'running' && !task.historical"
+              :jobs="jobs"
+              :report="isReport"
+            />
             <div class="titleline">
               <div>
                 <small
@@ -468,9 +477,11 @@ onUnmounted(() => {
                 <h1>
                   {{ task.state.month || "待选月份" }} 排程
                   <em :class="task.status">{{
-                    task.status === "running" && task.state.plan_id
-                      ? "生成报告中"
-                      : statusText[task.status]
+                    task.status === "running" && offline && !task.historical
+                      ? "等待服务恢复"
+                      : task.status === "running" && task.state.plan_id
+                        ? "生成报告中"
+                        : statusText[task.status]
                   }}</em>
                 </h1>
               </div>
@@ -559,14 +570,14 @@ onUnmounted(() => {
                 <button
                   v-if="can('generate')"
                   class="primary"
-                  :disabled="busy || loading"
+                  :disabled="offline || busy || loading"
                   @click="submit('generate', { confirmed: true })"
                 >
                   开始排程
                 </button>
                 <button
                   v-if="can('regenerate')"
-                  :disabled="busy || loading"
+                  :disabled="offline || busy || loading"
                   @click="submit('regenerate', { confirmed: true })"
                 >
                   重新计算
@@ -607,7 +618,7 @@ onUnmounted(() => {
               }}
               <button
                 v-if="can('retry')"
-                :disabled="busy"
+                :disabled="offline || busy"
                 @click="submit('retry')"
               >
                 {{ isReport ? "重试失败步骤" : "重试" }}</button><button
@@ -644,7 +655,9 @@ onUnmounted(() => {
                       ? reportSteps[job.step]
                       : strategies[job.strategy ?? ""]
                   }}</b>
-                  <em :class="job.status">{{ statusText[job.status] }}</em>
+                  <em :class="job.status">{{
+                    progressLabel(statusText[job.status], job.status)
+                  }}</em>
                   <div v-if="job.check_after" style="overflow-wrap: anywhere">
                     <strong
                       v-if="job.attention"
@@ -706,7 +719,7 @@ onUnmounted(() => {
                         can('retry') &&
                         jobs[0].status === 'succeeded'
                       "
-                      :disabled="busy"
+                      :disabled="offline || busy"
                       @click="submit('retry', { format: job.step })"
                     >
                       仅重试 {{ reportSteps[job.step] }}
@@ -720,7 +733,7 @@ onUnmounted(() => {
               <button
                 v-for="s in task.state.failed_strategies"
                 :key="s"
-                :disabled="busy || !can('retry_strategy')"
+                :disabled="offline || busy || !can('retry_strategy')"
                 @click="submit('retry_strategy', { strategy: s })"
               >
                 补算{{ strategies[s] }}
@@ -751,7 +764,7 @@ onUnmounted(() => {
               </select>
               <button
                 class="primary"
-                :disabled="busy || loading"
+                :disabled="offline || busy || loading"
                 @click="
                   submit('export', {
                     format: 'pdf',

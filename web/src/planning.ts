@@ -71,6 +71,7 @@ export interface Job {
   attempt: number;
   error: string | null;
   heartbeat_at: string | null;
+  stale_heartbeat?: boolean;
   retry_at: string | null;
   task_revision: number;
   generation: number;

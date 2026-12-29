@@ -85,6 +85,7 @@ def job_rows(store: Store, tid: str) -> list[Doc]:
                 remote_key,remote_state,check_count,check_after,
                 (check_after IS NOT NULL AND check_count>=5) AS attention,
                 created_at,started_at,heartbeat_at,lease_until,finished_at,
+                (status='running' AND heartbeat_at < now()-interval '30 seconds') AS stale_heartbeat,
                 CASE WHEN status='retry' THEN available_at END AS retry_at
             FROM planning_job WHERE task_id=:t AND task_revision=(
                 SELECT max(task_revision) FROM planning_job WHERE task_id=:t)

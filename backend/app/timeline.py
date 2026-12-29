@@ -475,7 +475,17 @@ def explore(
     for a in audit:
         ref = a["trace_id"]
         d = a["details"]
-        if a["action"] == "model.call":
+        if a["action"] in ("task.worker_resumed", "report.worker_resumed"):
+            point(
+                "event" + str(a["id"]),
+                ref,
+                f"后台心跳恢复（间隔 {d['elapsed_ms'] // 1000} 秒）",
+                a["occurred_at"],
+                status="success",
+                details=d,
+                resource=a["resource"],
+            )
+        elif a["action"] == "model.call":
             start = d["started_ms"]
             parent = (
                 ref + "/analysis"

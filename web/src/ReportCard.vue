@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import JobNotice from "./JobNotice.vue";
+import { offline, progressLabel } from "./workerHealth";
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { api, type ReportProposal } from "./api";
 import { reportSteps, strategies, statusText, stamp } from "./planning";
@@ -227,6 +229,7 @@ onUnmounted(() => {
             :disabled="
               busy ||
               blocked ||
+              offline ||
               !chosen ||
               (compare && (!baseline || baseline === target))
             "
@@ -257,13 +260,14 @@ onUnmounted(() => {
         暂无已生成报告。请先发送「生成排程报告」。
       </p>
       <template v-if="run">
+        <JobNotice v-if="run.status === 'running'" :jobs="run.steps" report />
         <div class="line">
           <b
             >{{ run.independent ? "独立报告" : "正式报告" }} ·
             {{ run.id.slice(0, 8) }}</b
           ><span>{{
             run.status === "running"
-              ? "生成中"
+              ? progressLabel("生成中", run.status)
               : failed &&
                   run.steps.some(
                     (s) => s.step !== "analysis" && s.status === "succeeded",
@@ -299,7 +303,9 @@ onUnmounted(() => {
             :class="{ attention: s.step === selectedFormat }"
           >
             <div class="line">
-              <b>{{ reportSteps[s.step] }} · {{ statusText[s.status] }}</b
+              <b
+                >{{ reportSteps[s.step] }} ·
+                {{ progressLabel(statusText[s.status], s.status) }}</b
               ><small>{{
                 size(s.size) || "累计领取 " + s.total_attempts + " 次"
               }}</small>
@@ -315,7 +321,7 @@ onUnmounted(() => {
                 s.status === 'failed' &&
                 run.steps[0].status === 'succeeded'
               "
-              :disabled="busy || blocked"
+              :disabled="offline || busy || blocked"
               @click="retry(s.step)"
             >
               仅重试 {{ reportSteps[s.step] }}
@@ -331,7 +337,11 @@ onUnmounted(() => {
         >
           这份报告没有申请该格式，请选择其他报告或新建报告。
         </p>
-        <button v-if="failed" :disabled="busy || blocked" @click="retry()">
+        <button
+          v-if="failed"
+          :disabled="offline || busy || blocked"
+          @click="retry()"
+        >
           重试失败步骤
         </button>
         <template v-if="run.analysis">

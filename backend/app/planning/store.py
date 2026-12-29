@@ -15,6 +15,7 @@ from app.inputs.service import scope
 from app.inputs.versions import current, read_version
 from app.scheduling.inputs import freeze
 from app.scheduling.validation import Allocation
+from app.worker_health import require_worker
 
 from .machine import Machine, Rejected
 from .models import Task
@@ -302,6 +303,7 @@ class Store:
             },
         )
         if op and op.kind != "export":
+            require_worker(self.conn)
             names = (op.strategy,) if op.strategy else t.state.strategies
             from .remote import endpoint
 

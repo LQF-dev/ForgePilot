@@ -14,18 +14,14 @@ from app.events import emit
 from app.inputs.drafts import card
 from app.navigation import AwaitPage
 from app.providers import stream
+from app.turn_timeout import expire_turns
 
 
 # 只有10条历史记录 会不会太少了？TODO
 def claim() -> tuple[UUID, str, str, list[dict[str, str]], dict[str, Any] | None] | None:
     with engine.begin() as conn:
         verify_target(conn)
-        stale = conn.execute(
-            text("""UPDATE chat_turn SET status='failed',error='生成中断，请重新提问'
-          WHERE status='streaming' AND updated_at<now()-interval '4 minutes' RETURNING id,error""")
-        )
-        for expired in stale:
-            emit(conn, expired.id, "turn.done", {"status": "failed", "error": expired.error})
+        expire_turns(conn)
         row = conn.execute(
             text("""SELECT * FROM chat_turn WHERE status='queued'
            ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1""")

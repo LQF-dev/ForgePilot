@@ -2,6 +2,8 @@
 import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import type { Identity } from "./api";
 import Icon from "./Icon.vue";
+import { watchWorker, offline, unknown } from "./workerHealth";
+watchWorker();
 const roles: Record<string, string> = {
   admin: "管理员",
   planner: "计划员",
@@ -175,6 +177,13 @@ function close(key: string) {
           ><button @click="$emit('logout')">退出登录</button>
         </div>
       </header>
+      <div v-if="offline || unknown" role="status" class="service-warning">
+        {{
+          offline
+            ? "后台处理服务暂不可用，已暂停提交新的生成和计算任务。历史记录仍可查看。"
+            : "暂时无法确认后台服务状态，正在重新连接…"
+        }}
+      </div>
       <div class="work-tabs" v-if="tabs.length > 1">
         <div v-for="key in tabs" :key="key" :class="{ here: route === key }">
           <a :href="'#' + key">{{ name(key) }}</a><button
@@ -190,3 +199,12 @@ function close(key: string) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.service-warning {
+  padding: 8px 18px;
+  background: #fff4da;
+  color: #804800;
+  font-size: 14px;
+}
+</style>

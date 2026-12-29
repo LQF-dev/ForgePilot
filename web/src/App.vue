@@ -28,6 +28,7 @@ import type { Kind } from "./api";
 import Inputs from "./Inputs.vue";
 import Overview from "./Overview.vue";
 import "./style.css";
+import { offline } from "./workerHealth";
 
 const allowed = (permission: string) =>
   !!me.value?.permissions.includes(permission);
@@ -249,6 +250,7 @@ const suggestions = computed(() => {
   ].map((s) => s.replace("2027年1月", scope));
 });
 let source: EventSource | undefined,
+  reconnect: number,
   version = 0,
   searchId = 0,
   timer: number;
@@ -263,6 +265,7 @@ let retry:
   | undefined;
 
 function reset() {
+  clearTimeout(reconnect);
   creating = undefined;
   general.value = false;
   source?.close();
@@ -464,11 +467,13 @@ async function read(
   cid: string,
   origin?: { tid: string; key: string; startPage: string },
 ) {
+  clearTimeout(reconnect);
   source?.close();
   const request = ++version;
   const data = await api<Turn[]>("/conversations/" + cid + "/turns");
   if (request !== version) return;
   turns.value = data;
+  notice.value = "";
   scroll(true);
   const turn = active.value;
   if (turn) {
@@ -482,7 +487,25 @@ async function read(
     source = subscribe(
       turn,
       () => scroll(),
-      (msg) => (notice.value = msg),
+      (msg) => {
+        if (request !== version) return;
+        notice.value = msg;
+        // EventSource retries transient disconnects itself. HTTP failures may
+        // close it permanently, so re-read durable history before subscribing.
+        if (msg && source?.readyState === EventSource.CLOSED) {
+          notice.value = "连接中断，正在重新读取会话…";
+          clearTimeout(reconnect);
+          reconnect = window.setTimeout(async () => {
+            if (request !== version || current.value !== cid) return;
+            try {
+              await read(cid);
+            } catch {
+              if (current.value === cid)
+                notice.value = "连接中断，请重新打开会话";
+            }
+          }, 3000);
+        }
+      },
       run,
     );
     if (turn.pending_action) run(turn.pending_action);
@@ -495,7 +518,22 @@ async function openChat(cid: string) {
   hidden.value = true;
   await read(cid);
 }
+async function regenerate(turn: Turn) {
+  if (busy.value || active.value || offline.value || !me.value) return;
+  if (draft.value && !confirm("替换当前未发送的问题？")) return;
+  if (!Object.hasOwn(me.value.models, turn.provider)) {
+    problem.value = "原模型已不可用，请选择其他模型后重新发送";
+    draft.value = turn.question;
+    return;
+  }
+  if (!confirm("将使用当前页面和任务上下文重新发送原问题。请先确认操作对象。"))
+    return;
+  provider.value = turn.provider;
+  draft.value = turn.question;
+  await send();
+}
 async function send() {
+  if (offline.value) return;
   const text = draft.value.trim();
   if (!text || active.value || busy.value) return;
   const p = page.value;
@@ -585,6 +623,7 @@ onUnmounted(() => {
   window.removeEventListener("fp-expired", expire);
 
   source?.close();
+  clearTimeout(reconnect);
   clearTimeout(timer);
 });
 </script>
@@ -915,6 +954,13 @@ onUnmounted(() => {
                 }}</span>
               </div>
               <p v-if="t.error" class="err">{{ t.error }}</p>
+              <button
+                v-if="t.status === 'failed'"
+                :disabled="busy || !!active || offline || blockedContext"
+                @click="regenerate(t)"
+              >
+                重新生成
+              </button>
               <ReportCard
                 v-if="t.status === 'completed' && t.report"
                 :key="'report' + t.id"
@@ -988,6 +1034,7 @@ onUnmounted(() => {
           </div>
         </section>
         <div class="column bottom">
+          <p role="status" v-if="offline">后台服务已中断，恢复后可重新发送。</p>
           <p role="alert" class="err" v-if="problem || notice">
             {{ problem || notice }}
           </p>
@@ -1023,7 +1070,9 @@ onUnmounted(() => {
             ><button
               v-else
               class="primary"
-              :disabled="busy || !draft.trim() || (inputsPage && !page)"
+              :disabled="
+                offline || busy || !draft.trim() || (inputsPage && !page)
+              "
               @click="send"
             >
               发送 ↑
