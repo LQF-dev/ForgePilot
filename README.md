@@ -1,131 +1,186 @@
-# ForgePilot · 智能生产排程助手
+<h1 align="center">ForgePilot</h1>
+<p align="center"><strong>面向制造业生产计划与智能排程的工业级 AI Agent</strong><br>
+Industrial AI Agent for Production Planning &amp; Scheduling</p>
 
-> 打开一月的生产能力页面，把一号线日产能从 200 调到 250。用新产能排一次计划，看看还有哪些产品交不齐，最后导出报告。
+<p align="center">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-087F70"></a>
+  <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB">
+  <img alt="Vue 3" src="https://img.shields.io/badge/Vue-3-398565">
+  <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169E1">
+  <img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-1674C4">
+</p>
 
-助手先展示产能变更差异，保存后请用户核对排程输入。用户选定候选并确认后，系统才保存正式计划。中间可以离开、追问或重算。用户也可以只看试算报告，不修改正式计划。
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#核心能力">核心能力</a> ·
+  <a href="#系统架构">系统架构</a> ·
+  <a href="#场景实战">场景实战</a> ·
+  <a href="docs/86-release.md">部署指南</a> ·
+  <a href="#文档中心">文档中心</a>
+</p>
 
-**连续查数**　试试「查询2027年1月产品A的需求量」→「那产品B呢？」→「它的优先级呢？」。也可以在查到需求后问「那2月份呢？」和「比1月份增加了多少？」。示范数据只预置了 1 月，跨月对比需要两个月都有数据。未查到记录时不会按零计算。
+ForgePilot 是为生产计划员设计的开源工业 AI Agent。你可以用自然语言查询工厂数据、模拟产能变化、比较排程方案，并把确认后的计划导出为 Excel 和 PDF 报告。
 
-同一会话、页面状态不变时，可以在 30 分钟内接着上一轮成功的单项查询，切换月份、产品、产线、日期或兼容指标。同月查询多个产品后追问“它的优先级呢？”，助手会请你选择产品，直接回复“B”即可。在线模型处理明确的查数请求时，如果没有调用查询工具，系统会重试一次，仍未取得结果则提示无法核实。每次查询都会重新校验权限并读取数据。排程、报告、页面指令和明确查数跳过聊天原文加载。普通模型问答默认最多携带 10 轮，包含当前问题共 16,000 字符，可用 `FORGEPILOT_CHAT_HISTORY_MAX_TURNS` 和 `FORGEPILOT_CHAT_HISTORY_MAX_CHARS` 调整。
+**Agent 负责理解指令和调用工具，排程引擎负责计算，计划员决定哪些变更生效。** ForgePilot 支持私有化部署，提供工作空间隔离、操作审计、异步任务恢复和运行监控。
 
-**当前阶段 6.6 · 发布验收与开源审查**　沿用 PostgreSQL 0014。先读 [86 独立部署](docs/86-release.md)，再按 [87 全量演练](docs/87-release-lab.md) 从源码包重建，最后用 [88 CI 与发布审查](docs/88-release-review.md) 检查交付范围。本地演练仅生成内部候选，不自动发布。
+![排程工作台中三种策略生成两套方案，两套方案均排产 700 件，交付缺口分别落在产品 B 和 C](docs/assets/planning/compare.png)
 
-**阶段 6.5 · 数据库备份、灾难恢复与一致性校验**　沿用 ForgePilot PostgreSQL 0014。先看 [83 加密备份](docs/83-backup.md)，再做 [84 隔离恢复](docs/84-recovery.md)，最后看 [85 对账与排错](docs/85-consistency.md)。日常练习用 drill，正式恢复仅允许空白目标。
+## 产能差 100 件，应该怎么排？
 
-**阶段 6.4 · [运行监控](http://127.0.0.1:15173/#members)**　管理员进入成员与权限，点击「运行监控」。ForgePilot PostgreSQL 0014。参阅 [80 操作入门](docs/80-monitor-lab.md)、[81 链路与告警](docs/81-monitor-trace.md)、[82 压测与回归](docs/82-load-test.md)。
+以项目内置的 2027 年 1 月示例为例。工厂有两条产线、两个工作日，三个产品共需交付 800 件。产品 A 只能在 L1 生产，C 只能在 L2 生产，优先级最高的 B 可以使用任一条线。
 
-**Worker 故障排查**　[93 · 进程恢复、聊天 SSE 与排程作业续租](docs/93-worker-recovery.md) 说明三个排程执行线程怎样领取作业、协调线程怎样回收和合并，以及整个进程退出时用户会看到什么。
+> **计划员**　帮我生成 2027 年 1 月的生产计划。
 
-**阶段 6.3 · [外部结果核查](http://127.0.0.1:15173/#planning)**　ForgePilot PostgreSQL 0013。默认本地排程，外部引擎可选。参阅 [77 超时演练](docs/77-unknown-lab.md)、[78 状态流转](docs/78-unknown-state.md)、[79 接口与排查](docs/79-unknown-recovery.md)。
+核对输入并启动排程后，三种策略算出了两套不同的方案。两套方案都排满了 700 件产能。选择方案 A，产品 B 缺 100 件。选择方案 B，可以优先交付 B，但产品 C 会缺 100 件。
 
-**阶段 6.2 · [操作审计](http://127.0.0.1:15173/#members)**　管理员进入成员与权限，点击「操作审计」。ForgePilot PostgreSQL 0012。参阅 [74 操作实验](docs/74-audit-lab.md)、[75 追踪流程](docs/75-audit-chain.md)、[76 验证与排查](docs/76-audit-checks.md)。
+> **计划员**　把 L1 日产能从 200 件提高到 250 件，重新试算。
 
-**阶段 6.1 · [成员与权限](http://127.0.0.1:15173/#members)**　ForgePilot PostgreSQL 0011。原账号保留管理和计划能力。请按顺序学习 [71 角色分配](docs/71-rbac.md)、[72 工作空间隔离](docs/72-workspaces.md)、[73 工具授权与人工确认](docs/73-tool-authorization.md)。
+**私有试算保留原有生产数据。** L1 每天多生产 50 件，两个工作日正好补足 100 件。以原方案 B 为基准，结果如下。
 
-**阶段 5.6 · [聊天驱动报告](http://127.0.0.1:15173/#chat)**　ForgePilot PostgreSQL 0010。发送「生成 2027 年 1 月排程报告，和上一版对比，导出 Excel 和 PDF」。参阅 [68 操作与迁移](docs/68-chat-reports.md)、[69 来源选择与工具调用](docs/69-chat-report-tool.md)、[70 恢复与重试](docs/70-chat-report-recovery.md)。
+| 指标 | 原方案 B | 提产后试算 | 变化 |
+| --- | ---: | ---: | ---: |
+| 月度需求 | 800 件 | 800 件 | 不变 |
+| 可用产能 | 700 件 | 800 件 | +100 件 |
+| 已排数量 | 700 件 | 800 件 | +100 件 |
+| 产品 C 交付缺口 | 100 件 | 0 件 | −100 件 |
+| 需求满足率 | 87.5% | 100% | +12.5 个百分点 |
 
-**阶段 5.5 · [报告中心](http://127.0.0.1:15173/#reports)**　沿用 ForgePilot PostgreSQL 0009。按顺序阅读 [65 使用与查数](docs/65-report-center.md)、[66 历史版本](docs/66-report-history.md)、[67 进度、重试与下载](docs/67-report-actions.md)。
+可以停在这里，导出试算报告供评审。要落地新方案，需先确认并保存产能变更，用生效数据重新排程，再选择候选方案并确认写入正式计划。生成对比报告时，选用**提产前**的方案作为基准。
 
-**阶段 5.4 · 异步报告与第四阶段**　ForgePilot PostgreSQL 0009。在[排程工作台](http://127.0.0.1:15173/#planning)选择已确认且待操作的正式计划，点击「后台生成报告」。参阅 [62 状态机](docs/62-report-state.md)、[63 迁移与重启恢复](docs/63-report-recovery.md)、[64 单独重试](docs/64-report-retry.md)。
+<details>
+<summary>查看工作台操作动图 · 创建任务、对比方案、核对未满足需求</summary>
 
-**阶段 5.3 · Excel 与 PDF 导出**　在 backend 目录执行 `uv run --locked python -X utf8 -m app.reports.lesson --export both`。在 `.local/reports` 查看压缩包。参阅 [60 导出与核对](docs/60-report-export.md) 和 [61 文件渲染与测试](docs/61-report-rendering.md)。
+![计划员选择三种策略，比较排程结果，并在写入前核对原方案 B 的 100 件缺口](docs/assets/planning/workflow.gif)
 
-**阶段 5.2 · AI 报告分析与智能摘要**　在 backend 目录运行 `uv run --locked python -X utf8 -m app.reports.lesson --analysis demo` 体验本地摘要。见 [58 DeepSeek 与结构化输出](docs/58-report-ai.md) 和 [59 证据复核与失败降级](docs/59-report-evidence.md)。
-
-**阶段 5.1 · 排程报告数据与版本对比**　在 backend 目录运行 `uv run --locked python -X utf8 -m app.reports.lesson` 手算一月样例，加 `--live` 读取学习账号已有的排程。沿用 ForgePilot PostgreSQL 0008。参阅 [55 来源快照与运行方法](docs/55-report-data.md)、[56 指标手算](docs/56-report-metrics.md)、[交互练习](docs/56-report-lab.html) 和 [57 版本对比与自动化测试](docs/57-report-comparison.md)。
-
-**阶段 4.6 · [聊天排程](http://127.0.0.1:15173/#chat)**　ForgePilot PostgreSQL 0008。新建会话发送「生成2027年1月生产计划」。按顺序学习 [51 从聊天到正式计划](docs/51-chat-scheduling.md)、[52 排程工具与卡片](docs/52-planning-chat-tool.md)、[53 私有试算与保存重算](docs/53-planning-trials.md)、[54 历史分支与冲突](docs/54-planning-branches.md)。
-
-**阶段 4.5 · [排程工作台](http://127.0.0.1:15173/#planning)**　沿用排程作业和任务表。请按顺序阅读 [48 创建排程与对比方案](docs/48-planning-workbench.md)、[49 实时进度与 SSE](docs/49-planning-events.md)、[50 正式确认与恢复](docs/50-planning-confirm-recovery.md)。
-
-**阶段 4.4 · 异步排程**　迁移 0007 引入策略作业。按顺序学习 [45 并发 Worker 与操作演示](docs/45-planning-worker.md)、[46 租约、心跳与失败重试](docs/46-planning-lease.md)、[47 结果归并与故障恢复](docs/47-planning-merge.md)。在 backend 下用 `uv run --locked python -X utf8 -m app.planning.lesson jobs 任务编号` 查看各策略进度。
-
-**阶段 4.3 · PostgreSQL 排程任务恢复**　迁移 0006 引入任务表。在 backend 目录运行 `uv run --locked python -X utf8 -m app.planning.lesson prepare`，用学习账号创建任务并选中候选。退出后用 list、restore、continue 练习跨会话恢复。
-
-[42 建表与上手实验](docs/42-planning-postgres.md) · [43 start、restore、resume、save](docs/43-planning-lifecycle.md) · [44 服务重启、版本冲突和幂等](docs/44-planning-recovery.md)
-
-**阶段 4.2 · 生产排程业务状态机**　在 backend 目录运行 `uv run --locked python -X utf8 -m app.planning.demo`。使用内存快照演示输入选择、方案对比、确认和非法操作拦截。进程结束后不保留任务。
-
-[39 跟踪一次排程](docs/39-planning-machine.md) · [40 Stage、Status、State](docs/40-stage-status-state.md) · [41 流转和非法操作实验](docs/41-planning-guards.md)
-
-**阶段 4.1 · 生产排程计算引擎**　在 backend 目录运行 `uv run --locked python -X utf8 -m app.scheduling.demo`。离线演示可直接比较 v1 和 v2。登录后可按指定版本调用只读试算接口，沿用数据库 0005。
-
-[36 输入与运行](docs/36-scheduling-inputs.md) · [37 三种策略手算](docs/37-scheduling-strategies.md) · [交互演示](docs/37-walkthrough.html) · [38 校验、接口与测试](docs/38-scheduling-validation.md)
-
-**阶段 3.4 · 规则路由**　[当前指令与权限](docs/command-routing.md)。每轮最多发出一条页面指令，或生成一份单记录修改草稿。旧步骤记录保留回执和恢复能力。以下三个章节记录旧版串行计划机制。
-
-[33 拆解复合指令](docs/33-planner.md) · [34 按顺序执行](docs/34-supervisor.md) · [35 失败恢复与 SQL 实验](docs/35-plan-recovery.md)
-
-**阶段 3.3 · 单条草稿确认**　发送「将2027年1月L1日产能调整为250件」查看原值和新值。也可以发送「打开2027年1月L1的编辑窗口」手动填写。提交草稿后仍需点击「确认修改」。以下章节记录旧表单流程。
-
-[31 表单预填与实时差异](docs/31-form-prefill.md) · [32 核对、确认与恢复实验](docs/32-form-confirmation.md)
-
-**阶段 3.2 · AI 页面导航**　在[聊天窗口](http://127.0.0.1:15173/#chat)发送「打开2027年1月生产能力页面，筛选支持产品B的产线并定位L2」。页面加载、筛选和高亮后，助手根据浏览器回执反馈结果。本阶段沿用数据库结构 0005。
-
-[28 工具参数与页面实验](docs/28-ui-tool.md) · [29 SSE 与回执](docs/29-page-events.md) · [30 前端执行器与排错](docs/30-page-executor.md)
-
-**阶段 3.1 · 业务页助手与页面上下文**　打开[基础数据](http://127.0.0.1:15173/#inputs)，选中生产能力中的 L2，问「我选中了哪条记录？」。升级至 0005 的步骤见第 25 章。窄屏点「AI 助手」打开侧栏。
-
-[25 助手侧栏](docs/25-assistant-sidebar.md) · [26 页面注册中心](docs/26-page-registry.md) · [27 页面上下文](docs/27-page-context.md)
-
-**阶段 2.4 · 工具调用过程**　在[聊天页](http://127.0.0.1:15173)发送「查询2027年1月的四类基础数据」。展开每个工具查看参数、执行状态、批次耗时和返回结果。旧轮次不会补录工具信息。
-
-[22 页面实验](docs/22-tool-trace-lab.md) · [23 代码链路与 SSE](docs/23-tool-trace-flow.md) · [24 恢复、SQL 与排错](docs/24-tool-trace-debug.md)
-
-**阶段 2.3 · 修改草稿与月度版本**　在[聊天页](http://127.0.0.1:15173)发送「把2027年1月产品A的需求改为350件」。核对差异，点击确认后才保存。每次只处理一条已有记录。打开[基础数据](http://127.0.0.1:15173/#inputs)查看当前数据和只读历史。
-
-[19 操作实验](docs/19-draft-lab.md) · [20 从模型到人工确认](docs/20-draft-flow.md) · [21 版本、并发与恢复](docs/21-draft-versions.md)
-
-**阶段 2.2 · 只读 Tool Calling**　在[聊天页](http://127.0.0.1:15173)选择离线演示或已配置的在线模型，输入「请分别查询 2027 年 1 月的生产需求、生产能力、工作日历和产品优先级」。离线模式使用规则识别，在线模式允许模型调用四个只读工具。选用外部模型时，问题、最近上下文及查询结果可能发送给该提供商。
-
-[16 工具注册与参数提取](docs/16-tool-calling.md) · [17 一次完整调用](docs/17-tool-loop.md) · [18 实验和排错](docs/18-tool-lab.md)
-
-**阶段 2.1 · 基础数据维护**　登录后点击「基础数据」，进入[月度维护页](http://127.0.0.1:15173/#inputs)。默认展示 2027 年 1 月的虚构样例。四个页签可手动增删改查。详见[阶段 2.1 学习指南](docs/14-inputs.md)。
-
-**阶段 1 已有可运行的本地聊天服务。** 支持个人账号、会话历史、SSE 续读和四种模型适配。默认使用离线演示。计划生成与报告导出属于后续阶段。Docker Compose 已通过配置校验，容器运行验收待完成。
-
-[阶段 1 学习入口](docs/08-stage1.md) · [账号隔离](docs/09-auth.md) · [配置模型](docs/10-models.md) · [查看数据库](docs/11-storage.md) · [理解 SSE](docs/12-sse.md) · [前端与测试](docs/13-ui-tests.md)
+</details>
 
 ## 快速开始
 
-[阶段 0 分步教程](docs/07-stage0.md)包含环境要求、Docker 路径、代码阅读顺序、数据库查询与故障练习。Windows x64 在根目录打开 PowerShell 7，准备 Python 3.12、uv、Node.js 24。
+准备 Git、Python 3.12 和带 Compose 的 Docker。首次部署在终端执行以下命令。已有 `.env` 时跳过初始化命令。
 
-```powershell
-python scripts/install_pg.py
-npm.cmd --prefix web ci
-./scripts/postgres.ps1 start
-python scripts/dev.py
+```bash
+git clone https://github.com/LQF-dev/ForgePilot.git
+cd ForgePilot
+python scripts/init_env.py
+docker compose up -d --build
+python scripts/smoke.py
 ```
 
-访问 [本机聊天页](http://127.0.0.1:15173)。首次使用点击「创建账号」，登录后从离线演示开始。已有实例运行时无需重复启动。修改模型配置后，在根目录运行 `python scripts/dev.py --stop` 再执行 `python scripts/dev.py`。专用数据库只使用本机 55432 或 Compose 内网。不要提交 .env 和 .local。
+看到 `ForgePilot demo OK` 后，打开 [本地应用](http://127.0.0.1:18080)，创建账号并登录。选择「离线演示」即可体验示例数据，无需外部模型密钥。
 
-## 后续业务设计
+试着先问「查询 2027 年 1 月产品 A 的需求量」，接着问「那产品 B 呢？」，再发送「生成 2027 年 1 月生产计划」。
 
-示例使用虚构的单厂数据。默认以一个工作空间代表一家工厂，以月为计划周期，以日为排程粒度。
+使用 `docker compose down` 停止服务并保留数据卷。Windows 本机安装和启动检查见[部署指南](docs/86-release.md)。
 
-|核心功能|用户看见什么|主要执行者|
-|---|---|---|
-|约束维护|需求、产能、工作日历、优先级的版本与差异|Constraint Agent|
-|计划生成|输入快照、排程进度、候选对比、正式版本|Planning Agent|
-|页面操作|导航、筛选、定位、编辑窗口与回执|规则路由与前端执行器|
-|报告生成|满足率、产能利用率、缺口、方案差异、PDF 与 Excel|Report Agent|
+> [!IMPORTANT]
+> 默认演示配置仅供本机体验。接入生产数据前，请配置访问权限、网络、密钥和备份策略。启用外部模型时，问题、会话上下文及工具查询结果可能发送给模型提供商。
 
-四项能力共用会话、工具注册表、身份权限、事件流与持久化任务。新聊天指令由本地规则路由，通用模型只获得查询工具。排程器计算数量，领域服务验证结果并提交变更。
+## 核心能力
 
-## 四个阶段，一条任务记录
+### 按业务目标比较排程策略
 
-`input_selection` → `plan_comparison` → `plan_confirmed` → `report_exported`
+以月为计划周期，按日分配产量。引擎并发计算所选策略，将排产明细相同的结果合并为一个候选方案，并保留对应的策略名称。
 
-输入选择、方案对比、计划已确认是三个可以等人决定的阶段。正式报告导出完成后显示结果。用户也可以在确认计划后直接结束。
+| 策略 | 计算方式 | 适用场景 |
+| --- | --- | --- |
+| 需求优先 | 先排可用产线少的产品，再按需求量排序 | 减少因产线限制导致的未满足需求 |
+| 优先级优先 | 按产品优先级分配可用产能 | 优先保障关键产品交付 |
+| 均衡生产 | 保留需求优先的月度分配，调整各工作日的产量 | 减少同一产线的日产量波动 |
 
-Stage 决定显示哪张卡，Status 说明当前等人还是等后台，State 记录版本、候选和已选项。刷新时用 `restore()` 读取快照，点击按钮才用 `resume()` 推进。只有计划生成采用这套业务阶段，另外三项功能使用草稿、页面回执和异步作业。
+这些策略采用启发式规则，不保证全局最优。可通过[排程策略详解](docs/37-scheduling-strategies.md)逐步复核计算过程。
 
-## 从一个例子开始
+### 支持的功能
 
-1. [业务设计](docs/02-domain.md)用两条线、三个产品和两个工作日说明为什么会少交 100 件。
-2. [状态机规范](docs/04-state-machine.md)追踪一次从试算、改产能到确认和导出的完整任务。
-3. [验收场景](docs/05-acceptance.md)检验两个窗口同时确认、服务重启或报告失败时会发生什么。
+| 模块 | 当前能力 |
+| --- | --- |
+| 对话与工具调用 | 多轮追问、歧义澄清、模型切换、离线规则、SSE 流式响应、工具参数与结果查看 |
+| 生产数据 | 按月维护生产需求、产线能力、工作日历和产品优先级，查看历史版本 |
+| 页面操作 | 感知当前页面与选中记录，跳转、筛选、定位并接收浏览器执行回执 |
+| 数据变更 | 为单条已有记录生成修改草稿，展示差异，人工确认后保存 |
+| 排程工作台 | 输入快照、策略并发计算、进度跟踪、私有试算、重算与正式计划确认 |
+| 报告中心 | 交付缺口分析、版本对比、AI 摘要与证据复核、Excel 和 PDF 导出、失败步骤单独重试 |
+| 权限与审计 | 基于角色的访问控制、工作空间隔离、工具授权、操作记录与链路追踪 |
+| 运行保障 | Worker 租约与心跳、任务恢复、幂等校验、版本冲突检测、外部执行结果核查、监控与备份恢复 |
 
-[能力清单](docs/01-capabilities.md)定义范围，[系统架构](docs/03-architecture.md)定义模块与接口，[实施与学习路线](docs/06-roadmap.md)给出交付顺序。
+## 系统架构
 
-开源版本使用独立实现、通用模型接口和虚构数据。发布前检查依赖许可、提交历史、截图、密钥和样例来源。项目名与许可证待正式发布前核定。
+```mermaid
+flowchart TB
+    UI["Vue 3 · 对话助手 / 基础数据 / 排程工作台 / 报告中心"]
+    API["FastAPI · 身份认证 / 工作空间 / 权限校验"]
+    Agent["Agent · 上下文 / 意图路由 / 工具调用"]
+    Model["可选的大语言模型"]
+    Inputs["基础数据与变更草稿"]
+    Plan["排程状态机与方案确认"]
+    Reports["报告快照与版本对比"]
+    Worker["后台 Worker · 排程计算 / 报告生成"]
+    DB[("PostgreSQL · 业务版本 / 任务 / 事件 / 审计")]
+    UI <-->|HTTP / SSE| API
+    API --> Agent
+    Agent <--> Model
+    Agent --> Inputs
+    Agent --> Plan
+    Agent --> Reports
+    Inputs --> DB
+    Plan --> DB
+    Reports --> DB
+    DB <--> Worker
+```
+
+**任务可以跨会话继续。** 服务端保存排程输入、候选方案和操作历史。后台 Worker 领取作业并续租，协调线程回收过期作业、归并结果。重新打开工作台后，可以从已保存的任务状态继续操作。
+
+**重要操作需要复核。** 数据修改和正式计划写入都需要用户确认。若外部引擎超时且执行结果未知，系统保留原操作键供核查，避免重复下发。
+
+<details>
+<summary>技术栈与源码目录</summary>
+
+前端使用 Vue 3、TypeScript 和 Vite，后端使用 Python 3.12、FastAPI 与 SQLAlchemy，数据存储使用 PostgreSQL 16，数据库迁移由 Alembic 管理。
+
+```text
+backend/app/
+├── tools/             业务工具
+├── inputs/            生产基础数据与变更草稿
+├── planning/          任务状态、候选方案与确认
+├── scheduling/        排程策略与计算引擎
+├── reports/           报告分析、渲染与导出
+├── worker.py          后台任务执行
+├── rbac.py            角色与权限
+├── audit.py           操作审计
+└── monitoring.py      运行监控
+web/src/               Web 客户端
+scripts/               部署、检查与运维脚本
+docs/                  场景实战与技术文档
+```
+
+</details>
+
+## 场景实战
+
+**[从登录到排程交付，跟读八个业务场景的后端源码](docs/我自己总结的/90-backend-scenarios.md)**
+
+沿用上面的 1 月生产计划，从一次点击或一句指令出发，跟踪 API 请求、Worker 执行、数据库变化和前端反馈。每个场景都可以独立跳转。
+
+| 场景 | 跟着代码回答的问题 |
+| --- | --- |
+| [01　登录并查询生产数据](docs/我自己总结的/90-backend-scenarios.md#scene1) | 如何识别当前用户、检查权限并调用四类查询工具？ |
+| [02　打开生产能力页面并定位 L1](docs/我自己总结的/90-backend-scenarios.md#scene2) | 浏览器如何接收指令并告诉 Agent 是否执行成功？ |
+| [03　生成月度生产计划](docs/我自己总结的/90-backend-scenarios.md#scene3) | 三个策略作业如何生成两套候选方案？ |
+| [04　调整产能并重新试算](docs/我自己总结的/90-backend-scenarios.md#scene4) | 试算如何与生效数据隔离？ |
+| [05　确认正式计划](docs/我自己总结的/90-backend-scenarios.md#scene5) | 从选择候选到写入正式计划，系统做了哪些校验？ |
+| [06　对比版本并导出报告](docs/我自己总结的/90-backend-scenarios.md#scene6) | 如何选择基准，复核指标并生成 Excel 和 PDF？ |
+| [07　断网、重启、超时与重复点击](docs/我自己总结的/90-backend-scenarios.md#scene7) | 哪些任务可以恢复，如何避免重复写入？ |
+| [08　排查迟迟未返回的结果](docs/我自己总结的/90-backend-scenarios.md#scene8) | 管理员如何定位排程卡在哪一步？ |
+
+## 文档中心
+
+| 主题 | 指南 |
+| --- | --- |
+| 安装与部署 | [本机安装与 Docker Compose](docs/86-release.md) |
+| 排程计算 | [输入数据](docs/36-scheduling-inputs.md) · [策略手算](docs/37-scheduling-strategies.md) · [校验与测试](docs/38-scheduling-validation.md) |
+| 访问控制 | [角色分配](docs/71-rbac.md) · [工作空间](docs/72-workspaces.md) · [工具授权](docs/73-tool-authorization.md) |
+| 审计与运维 | [操作审计](docs/74-audit-lab.md) · [运行监控](docs/80-monitor-lab.md) · [压测与回归](docs/82-load-test.md) |
+| 故障处理 | [Worker 恢复](docs/93-worker-recovery.md) · [外部结果核查](docs/79-unknown-recovery.md) · [加密备份](docs/83-backup.md) · [隔离恢复](docs/84-recovery.md) |
+
+## 许可证
+
+ForgePilot 采用 [MIT License](LICENSE)。

@@ -1,0 +1,41 @@
+{
+  "utc": "2026-12-24T01:34:23.658062+00:00",
+  "os": "Windows",
+  "cpu_threads": 16,
+  "python": "3.12.10",
+  "config": "b7e6a4737a8e",
+  "model": "demo",
+  "flows": 12,
+  "concurrency": 3,
+  "seconds": 13.83,
+  "failed": 0,
+  "failure_pct": 0.0,
+  "errors": [],
+  "timings": {
+    "first_ms": {
+      "n": 12,
+      "p50": 481,
+      "p95": 1754,
+      "budget": 10000
+    },
+    "event_ms": {
+      "n": 144,
+      "p50": 80,
+      "p95": 203,
+      "budget": 1500
+    },
+    "resume_ms": {
+      "n": 12,
+      "p50": 24,
+      "p95": 244,
+      "budget": 3000
+    },
+    "plan_ms": {
+      "n": 12,
+      "p50": 1892,
+      "p95": 2348,
+      "budget": 15000
+    }
+  },
+  "passed": true
+}

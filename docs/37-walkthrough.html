@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ForgePilot · 逐步手算</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef4f5;color:#16334a;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}main{max-width:840px;margin:auto;padding:5vh 18px}header{font-weight:700;color:#067566;letter-spacing:2px}h1{font-size:28px;margin:8px 0 16px}button,select{font:inherit;border:1px solid #abc4cd;background:white;color:inherit;border-radius:8px;padding:7px 12px;cursor:pointer}button:last-child{background:#096d61;color:white}button:disabled{opacity:.45}article{background:white;border:1px solid #d6e3ea;border-radius:16px;padding:clamp(14px,4vw,32px);margin:18px 0}nav,footer,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}footer,.line{justify-content:space-between}h2{margin:4px 0;font-size:21px}small{color:#4d697b}p{margin:8px 0 22px}.bar{display:flex;background:#eaf0f3;height:42px;border-radius:7px;overflow:hidden;margin:6px 0 18px}.bar span{display:grid;place-items:center;color:white;font-size:14px;font-weight:bold;white-space:nowrap}.A{background:#245785}.B{background:#087b69}.C{background:#a54a22}aside{background:#f0f8f7;padding:12px;border-radius:8px;margin-top:18px}select{max-width:100%}</style>
+<main><header>FORGEPILOT　/　37</header><h1>这 100 件缺口落在谁身上？</h1>
+<nav><select id="mode" aria-label="策略"><option>需求优先</option><option>优先级优先</option><option>均衡生产 · 余数练习</option></select><select id="version" aria-label="产能"><option>v1 · L1 每天 200 件</option><option>v2 · L1 每天 250 件</option></select></nav>
+<article aria-live="polite" id="view"></article><footer><button id="prev">← 上一步</button><small id="index"></small><button id="next">下一步 →</button></footer>
+<p><small>离线教学示例 · 固定两天开工 · 灰色代表未使用的容量 · 不连接数据库</small></p></main>
+<script>
+const get=id=>document.getElementById(id), mode=get('mode'),ver=get('version')
+let i=0
+function show(){
+const m=mode.selectedIndex,v=ver.selectedIndex,cap=v?500:400,x=cap-300,y=300-x
+ver.hidden=m===2
+const steps=[
+[['先确定顺序','A 和 C 都只有一条线可以生产。A 需求更大，先排 A，再排 C，最后排 B。',{},{}],
+['先排 A','A 只能用 L1。两天生产 300 件，每天 150 件。',{A:300},{}],
+['再排 C','C 只能用 L2。两天生产 200 件，每天 100 件。',{A:300},{C:200}],
+['最后排 B','L1 还剩 '+x+' 件，L2 还剩 100 件。两条线都用满。',{A:300,B:x},{C:200,B:100}]],
+[['先保证 B 能做 300 件','两条线合计 '+(cap+300)+' 件。扣除 B 后，最多预留 '+cap+' 件。',{},{}],
+['给 A 和 C 留位置','A 优先级高于 C。先给 A 留 L1 的 300 件，再给 C 留 L2 的 '+x+' 件。预留还没有实际生产。',{},{}],
+['先排 B','L1 分给 B '+x+' 件，L2 分给 B '+y+' 件，合计 300 件。',{B:x},{B:y}],
+['再排 A','L1 剩余的 300 件刚好满足 A。',{B:x,A:300},{B:y}],
+['最后排 C','L2 剩余 '+x+' 件，全部分配给 C。',{B:x,A:300},{B:y,C:x}]],
+[['把余数都放第一天','换一组数据。A 和 C 各 101 件，B 为 0。两条线都分成 51 和 50 件。',{A:51,C:51},{A:50,C:50}],
+['错开两条线的余数','把 L2 的 1 件 C 从 4 日挪到 5 日。每种产品的总量都没变。',{A:51,C:50},{A:50,C:51}]]][m]
+const [title,desc,a,b]=steps[i],sum=o=>Object.values(o).reduce((s,q)=>s+q,0)
+function bar(label,o,n){return '<div class="line"><b>'+label+'</b><small>'+sum(o)+' / '+n+' 件 · 剩余 '+(n-sum(o))+'</small></div><div class="bar">'+Object.entries(o).map(([p,q])=>'<span class="'+p+'" style="width:'+100*q/n+'%">'+p+' '+q+'</span>').join('')+'</div>'}
+get('view').innerHTML='<small>'+(m===2?'按日期看全厂产量 · L1 做 A，L2 做 C':'按产线看两天合计 · 需求 A 300 / B 300 / C 200')+'</small><h2>'+title+'</h2><p>'+desc+'</p>'+(m===2?bar('1 月 4 日',a,350)+bar('1 月 5 日',b,350):bar('L1',a,cap)+bar('L2',b,300))+'<aside>'+(m===2?'两天合计 202 件 · 极差 '+Math.abs(sum(a)-sum(b))+' 件':(i===steps.length-1?'最终缺口':'尚未分配')+'　'+Object.entries({A:300,B:300,C:200}).map(([p,q])=>p+' '+(q-(a[p]||0)-(b[p]||0))).join('　'))+'</aside>'
+get('prev').disabled=!i;get('next').disabled=i===steps.length-1;get('index').textContent=(i+1)+' / '+steps.length
+}
+mode.onchange=ver.onchange=()=>{i=0;show()};get('next').onclick=()=>{i++;show()};get('prev').onclick=()=>{i--;show()};show()
+</script></html>
