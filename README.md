@@ -16,7 +16,7 @@ Industrial AI Agent for Production Planning &amp; Scheduling</p>
   <a href="#快速开始">快速开始</a> ·
   <a href="#系统架构">系统架构</a> ·
   <a href="#场景实战">场景实战</a> ·
-  <a href="docs/86-release.md">部署指南</a> ·
+  <a href="online-docs/01-本地安装与部署.md">部署指南</a> ·
   <a href="#文档中心">文档中心</a>
 </p>
 
@@ -50,7 +50,7 @@ ForgePilot 专注于生产计划与排程。项目从真实制造业务中选取
 
 打开 **基础数据 → 生产需求**，选择 **2027 年 1 月**。页面显示本月需求 800 件，产能上限 700 件。点击右下角的机器人图标，打开 **ForgePilot AI**，在同一个聊天框里完成下面四步。
 
-![从基础数据页打开聊天框，查询排程约束、生成一月计划、调整产能并确认，最后在报告中心查看 PDF 生成结果](docs/assets/planning/workflow.gif)
+![从基础数据页打开聊天框，查询排程约束、生成一月计划、调整产能并确认，最后在报告中心查看 PDF 生成结果](online-docs/assets/从基础数据到排程报告.gif)
 
 **1. 查清排程约束**
 
@@ -162,7 +162,7 @@ python scripts/smoke.py
 
 创建账号并登录，进入「基础数据 → 生产需求」，点击右下角的机器人图标。在聊天框顶部选择已配置的模型或「离线演示」，输入「查询 2027 年 1 月的四类基础数据」，再按[排生产计划示例](#排生产计划示例)生成计划和报告。
 
-更多安装与检查步骤见[部署指南](docs/86-release.md)。
+更多安装与检查步骤见[部署指南](online-docs/01-本地安装与部署.md)。
 
 > [!IMPORTANT]
 > 默认演示配置仅供本机体验。接入生产数据前，请配置访问权限、网络、密钥和备份策略。启用外部模型时，问题、会话上下文及工具查询结果可能发送给模型提供商。
@@ -173,7 +173,7 @@ python scripts/smoke.py
 - **优先级优先**　先给优先级高的产品分配产能。
 - **均衡生产**　沿用需求优先的月度分配，尽量减小同一条产线每天的产量波动。
 
-这三种策略采用启发式规则，不保证全局最优。想知道为什么示例里三种策略只产生两套方案，可以跟着[排程策略详解](docs/37-scheduling-strategies.md)手算一次。
+这三种策略采用启发式规则，不保证全局最优。想知道为什么示例里三种策略只产生两套方案，可以跟着[排程策略详解](online-docs/04-三种排程策略怎么算.md)手算一次。
 
 ## 系统架构
 
@@ -219,7 +219,7 @@ flowchart TB
 - **浏览器断网**　重连后，[事件接口](backend/app/chat.py)从上次收到的事件编号继续推送，补齐漏掉的回答片段。
 - **模型生成中断**　若后台进程退出，已保存的回答仍可查看。原模型生成无法续接，超时后系统会标记失败。
 - **排程作业失联**　[Worker](backend/app/worker.py)每 5 秒上报心跳。执行线程领取作业后定期续租，协调线程回收[租约过期的作业](backend/app/planning/jobs.py)。旧执行线程即使恢复，也不能覆盖新结果。
-- **重复提交**　系统用同一个操作编号识别重试。若外部排程引擎超时，先[核查执行结果](docs/79-unknown-recovery.md)，避免重复下发。
+- **重复提交**　系统用同一个操作编号识别重试。若外部排程引擎超时，先[核查执行结果](online-docs/15-如何排查外部排程无响应.md)，避免重复下发。
 
 </details>
 
@@ -248,37 +248,39 @@ backend/app/
 └── monitoring.py      运行监控
 web/src/               Web 客户端
 scripts/               部署、检查与运维脚本
-docs/                  场景实战与技术文档
+online-docs/           场景实战与技术文档
 ```
 
 </details>
 
 ## 场景实战
 
-**[从登录到排程交付，跟读八个业务场景的后端源码](docs/我自己总结的/90-backend-scenarios.md)**
+**[从登录到排程交付，跟读八个业务场景的后端源码](online-docs/02-从查询到排程报告的八个实战场景.md)**
 
 沿用上面的 1 月生产计划，从一次点击或一句指令出发，跟踪 API 请求、Worker 执行、数据库变化和前端反馈。每个场景都可以独立跳转。
 
 | 场景 | 跟着代码回答的问题 |
 | --- | --- |
-| [01　登录并查询生产数据](docs/我自己总结的/90-backend-scenarios.md#scene1) | 如何识别当前用户、检查权限并调用四类查询工具？ |
-| [02　打开生产能力页面并定位 L1](docs/我自己总结的/90-backend-scenarios.md#scene2) | 浏览器如何接收指令并告诉 Agent 是否执行成功？ |
-| [03　生成月度生产计划](docs/我自己总结的/90-backend-scenarios.md#scene3) | 三个策略作业如何生成两套候选方案？ |
-| [04　调整产能并重新试算](docs/我自己总结的/90-backend-scenarios.md#scene4) | 试算如何与生效数据隔离？ |
-| [05　确认正式计划](docs/我自己总结的/90-backend-scenarios.md#scene5) | 从选择候选到写入正式计划，系统做了哪些校验？ |
-| [06　对比版本并导出报告](docs/我自己总结的/90-backend-scenarios.md#scene6) | 如何选择基准，复核指标并生成 Excel 和 PDF？ |
-| [07　断网、重启、超时与重复点击](docs/我自己总结的/90-backend-scenarios.md#scene7) | 哪些任务可以恢复，如何避免重复写入？ |
-| [08　排查迟迟未返回的结果](docs/我自己总结的/90-backend-scenarios.md#scene8) | 管理员如何定位排程卡在哪一步？ |
+| [01　登录并查询生产数据](online-docs/02-从查询到排程报告的八个实战场景.md#scene1) | 如何识别当前用户、检查权限并调用四类查询工具？ |
+| [02　打开生产能力页面并定位 L1](online-docs/02-从查询到排程报告的八个实战场景.md#scene2) | 浏览器如何接收指令并告诉 Agent 是否执行成功？ |
+| [03　生成月度生产计划](online-docs/02-从查询到排程报告的八个实战场景.md#scene3) | 三个策略作业如何生成两套候选方案？ |
+| [04　调整产能并重新试算](online-docs/02-从查询到排程报告的八个实战场景.md#scene4) | 试算如何与生效数据隔离？ |
+| [05　确认正式计划](online-docs/02-从查询到排程报告的八个实战场景.md#scene5) | 从选择候选到写入正式计划，系统做了哪些校验？ |
+| [06　对比版本并导出报告](online-docs/02-从查询到排程报告的八个实战场景.md#scene6) | 如何选择基准，复核指标并生成 Excel 和 PDF？ |
+| [07　断网、重启、超时与重复点击](online-docs/02-从查询到排程报告的八个实战场景.md#scene7) | 哪些任务可以恢复，如何避免重复写入？ |
+| [08　排查迟迟未返回的结果](online-docs/02-从查询到排程报告的八个实战场景.md#scene8) | 管理员如何定位排程卡在哪一步？ |
 
 ## 文档中心
 
+[浏览全部公开文档](online-docs/) · [从八个业务场景开始](online-docs/02-从查询到排程报告的八个实战场景.md)
+
 | 主题 | 指南 |
 | --- | --- |
-| 安装与部署 | [本机安装与 Docker Compose](docs/86-release.md) |
-| 排程计算 | [输入数据](docs/36-scheduling-inputs.md) · [策略手算](docs/37-scheduling-strategies.md) · [校验与测试](docs/38-scheduling-validation.md) |
-| 访问控制 | [角色分配](docs/71-rbac.md) · [工作空间](docs/72-workspaces.md) · [工具授权](docs/73-tool-authorization.md) |
-| 审计与运维 | [操作审计](docs/74-audit-lab.md) · [运行监控](docs/80-monitor-lab.md) · [压测与回归](docs/82-load-test.md) |
-| 故障处理 | [Worker 恢复](docs/93-worker-recovery.md) · [外部结果核查](docs/79-unknown-recovery.md) · [加密备份](docs/83-backup.md) · [隔离恢复](docs/84-recovery.md) |
+| 安装与部署 | [本机安装与 Docker Compose](online-docs/01-本地安装与部署.md) |
+| 排程计算 | [输入数据](online-docs/03-排程需要哪些基础数据.md) · [策略手算](online-docs/04-三种排程策略怎么算.md) · [校验与测试](online-docs/06-如何检查排程结果.md) |
+| 访问控制 | [角色分配](online-docs/07-添加成员与分配角色.md) · [工作空间](online-docs/08-不同工作空间如何隔离数据.md) · [工具授权](online-docs/09-谁能调用工具和确认修改.md) |
+| 审计与运维 | [操作审计](online-docs/10-如何查看操作记录.md) · [运行监控](online-docs/16-如何查看系统运行状态.md) · [压测与回归](online-docs/18-如何做性能测试.md) |
+| 故障处理 | [Worker 恢复](online-docs/19-断线和后台进程重启后如何恢复.md) · [外部结果核查](online-docs/15-如何排查外部排程无响应.md) · [加密备份](online-docs/20-如何备份数据库.md) · [隔离恢复](online-docs/21-如何恢复数据库.md) |
 
 ## 许可证
 
