@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="online-docs/assets/ForgePilot-logo.png" width="96" height="96" alt="ForgePilot Logo">
+</p>
+
 <h1 align="center">ForgePilot</h1>
 <p align="center"><strong>面向制造业生产计划与智能排程的工业级 AI Agent</strong><br>
 Industrial AI Agent for Production Planning &amp; Scheduling</p>
