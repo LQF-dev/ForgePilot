@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,9 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".local/releases"
+# Use Unix regular-file metadata even when the release is built on Windows.
+ZIP_UNIX = 3
+SOURCE_MODE = stat.S_IFREG | 0o644
 FIXED = [
     ".env.example",
     ".gitignore",
@@ -147,7 +151,10 @@ def build(out):
     path = out / "ForgePilot.zip"
     with ZipFile(path, "x") as z:
         for name, data in sorted(files.items()):
-            z.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
+            entry = ZipInfo(name)
+            entry.create_system = ZIP_UNIX
+            entry.external_attr = SOURCE_MODE << 16
+            z.writestr(entry, data, compress_type=ZIP_DEFLATED)
     sha = digest(path.read_bytes())
     (out / "SHA256.txt").write_text(sha + "  ForgePilot.zip\n", encoding="ascii")
     verify(path, sha)
@@ -158,6 +165,9 @@ def verify(path, expected):
     if digest(path.read_bytes()) != expected:
         raise ValueError("Archive checksum mismatch")
     with ZipFile(path) as z:
+        for entry in z.infolist():
+            if entry.create_system != ZIP_UNIX or entry.external_attr >> 16 != SOURCE_MODE:
+                raise ValueError("Invalid archive permissions: " + entry.filename)
         hashes = json.loads(z.read("MANIFEST.json"))["files"]
         if sorted(z.namelist()) != sorted([*hashes, "MANIFEST.json"]):
             raise ValueError("Unexpected archive entries")

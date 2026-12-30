@@ -33,7 +33,10 @@ class TestRelease(unittest.TestCase):
                 self.assertEqual(
                     archive.read("README.md"), (release.ROOT / "README.md").read_bytes()
                 )
-                for name in archive.namelist():
+                for entry in archive.infolist():
+                    name = entry.filename
+                    self.assertEqual(entry.create_system, 3, name)
+                    self.assertEqual(entry.external_attr >> 16, 0o100644, name)
                     self.assertFalse(name.startswith(("docs/", "change/")))
                     self.assertFalse(
                         set(Path(name).parts)
@@ -58,6 +61,19 @@ class TestRelease(unittest.TestCase):
             for sha in [expected, release.digest(path.read_bytes())]:
                 with self.assertRaises(ValueError):
                     release.verify(path, sha)
+
+    def test_rejects_owner_only_config(self):
+        with TemporaryDirectory() as tmp:
+            path, _ = release.build(Path(tmp))
+            broken = Path(tmp) / "private.zip"
+            with ZipFile(path) as source, ZipFile(broken, "w") as target:
+                for entry in source.infolist():
+                    data = source.read(entry)
+                    if entry.filename == "backend/pyproject.toml":
+                        entry.external_attr = 0o100600 << 16
+                    target.writestr(entry, data)
+            with self.assertRaisesRegex(ValueError, "backend/pyproject.toml"):
+                release.verify(broken, release.digest(broken.read_bytes()))
 
 
 if __name__ == "__main__":
