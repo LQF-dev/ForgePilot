@@ -83,21 +83,83 @@ ForgePilot 专注于生产计划与排程。项目从真实制造业务中选取
 
 ## 快速开始
 
-准备 Git、Python 3.12 和带 Compose 的 Docker。首次部署在终端执行以下命令。已有 `.env` 时跳过初始化命令。
+先配置大模型，再任选一种方式启动。Windows 本机运行 Python 选**方式 A**，使用 Docker Compose 选**方式 B**。两种方式共用 `.env` 配置，数据库各自独立。
+
+### 第一步　配置大模型 API Key
+
+准备 Git 和 Python 3.12。首次下载项目时执行以下命令。已有项目可直接进入仓库根目录，已有 `.env` 则跳过初始化。
 
 ```bash
 git clone https://github.com/LQF-dev/ForgePilot.git
 cd ForgePilot
 python scripts/init_env.py
+```
+
+打开项目根目录的 `.env`，填写模型提供商的 **API Key 和模型 ID**。以 DeepSeek 为例，把等号右侧替换成你的实际配置。
+
+```dotenv
+FORGEPILOT_DEEPSEEK_KEY=你的API密钥
+FORGEPILOT_DEEPSEEK_MODEL=你的模型ID
+```
+
+使用 OpenAI、Gemini 或 Anthropic 时，在 `.env` 中填写对应的 `_KEY` 和 `_MODEL`。两项都填好后，启动服务即可在助手的下拉列表中选择该模型。
+
+- **先体验离线排程**　模型配置可以留空，启动后选择「离线演示」即可。
+- **保管好密钥**　保留脚本生成的数据库密码 `FORGEPILOT_PASSWORD`。密钥只填在本机的 `.env`，请勿写入[公开配置模板](.env.example)或提交到 Git。
+
+### 方式 A　用 Python 在本机启动
+
+适用于 Windows x64。另需安装 PowerShell 7、uv 和 Node.js 24（含 npm）。在项目根目录打开 PowerShell。
+
+**首次安装**时，下载项目专用的 PostgreSQL 16 并安装前端依赖。
+
+```powershell
+python scripts/install_pg.py
+npm.cmd --prefix web ci
+```
+
+**启动服务**时，先启动数据库并通过 uv 准备后端环境，再用 Python 一次启动前端、API 和后台 Worker。
+
+```powershell
+.\scripts\postgres.ps1 start
+python scripts/dev.py
+```
+
+保持终端运行，打开 [ForgePilot 本地应用](http://127.0.0.1:15173)。如果数据库已初始化且正在运行，直接执行 `python scripts/dev.py` 即可。
+
+<details>
+<summary>检查本地服务、重启或停止</summary>
+
+另开一个 PowerShell 窗口，在项目根目录执行 `python scripts/smoke.py 15173`。看到 `ForgePilot demo OK` 表示服务已就绪。
+
+修改模型配置后，执行 `python scripts/dev.py --stop`，再运行 `python scripts/dev.py`。如果要关闭应用和数据库，依次执行以下命令。
+
+```powershell
+python scripts/dev.py --stop
+.\scripts\postgres.ps1 stop
+```
+
+</details>
+
+### 方式 B　用 Docker Compose 启动
+
+确认 Docker 已运行并安装了 Compose 插件。在项目根目录执行以下命令，容器会启动数据库、前端、API 和 Worker。
+
+```bash
 docker compose up -d --build
 python scripts/smoke.py
 ```
 
-看到 `ForgePilot demo OK` 后，打开 [本地应用](http://127.0.0.1:18080)，创建账号并登录。选择「离线演示」即可体验示例数据，无需外部模型密钥。
+看到 `ForgePilot demo OK` 后，打开 [ForgePilot 容器应用](http://127.0.0.1:18080)。如果修改过 `FORGEPILOT_WEB_PORT`，请使用对应端口访问，并将端口号传给 `smoke.py`。
 
-试着先问「查询 2027 年 1 月产品 A 的需求量」，接着问「那产品 B 呢？」，再发送「生成 2027 年 1 月生产计划」。
+- 修改 `.env` 后，执行 `docker compose up -d` 使新配置生效。
+- 停止服务并保留数据库卷，执行 `docker compose down`。
 
-使用 `docker compose down` 停止服务并保留数据卷。Windows 本机安装和启动检查见[部署指南](docs/86-release.md)。
+### 第一次使用
+
+创建账号并登录，进入「基础数据 → 生产需求」，点击右下角的机器人图标。在聊天框顶部选择已配置的模型或「离线演示」，输入「查询 2027 年 1 月的四类基础数据」，再按[排生产计划示例](#排生产计划示例)生成计划和报告。
+
+更多安装与检查步骤见[部署指南](docs/86-release.md)。
 
 > [!IMPORTANT]
 > 默认演示配置仅供本机体验。接入生产数据前，请配置访问权限、网络、密钥和备份策略。启用外部模型时，问题、会话上下文及工具查询结果可能发送给模型提供商。
