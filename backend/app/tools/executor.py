@@ -91,7 +91,9 @@ def trace(tid: UUID, kind: str, events: list[dict[str, Any]]) -> None:
             emit(conn, tid, kind, event)
 
 
-def execute(tid: UUID, calls: list[tuple[str, dict[str, Any]]]) -> list[dict[str, Any]]:
+def execute(
+    tid: UUID, calls: list[tuple[str, dict[str, Any]]], *, comparison: bool = False
+) -> list[dict[str, Any]]:
     try:
         parsed = parse_calls(calls)
     except ValueError:
@@ -142,6 +144,7 @@ def execute(tid: UUID, calls: list[tuple[str, dict[str, Any]]]) -> list[dict[str
                 "id": i,
                 "result": result,
                 "batch_ms": elapsed,
+                **({"comparison_base": True} if comparison and i == ids[-1] else {}),
                 **({"timing_ms": result.pop("timing_ms")} if "timing_ms" in result else {}),
             }
             for i, result in zip(ids, results, strict=True)

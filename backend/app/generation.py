@@ -17,8 +17,7 @@ from app.providers import stream
 from app.turn_timeout import expire_turns
 
 
-# 只有10条历史记录 会不会太少了？TODO
-def claim() -> tuple[UUID, str, str, list[dict[str, str]], dict[str, Any] | None] | None:
+def claim() -> tuple[UUID, str, str, str, dict[str, Any] | None] | None:
     with engine.begin() as conn:
         verify_target(conn)
         expire_turns(conn)
@@ -30,34 +29,20 @@ def claim() -> tuple[UUID, str, str, list[dict[str, str]], dict[str, Any] | None
             return None
         conn.execute(text("UPDATE chat_turn SET status='streaming' WHERE id=:t"), {"t": row.id})
         emit(conn, row.id, "status", {"status": "streaming"})
-        history = conn.execute(
-            text("""SELECT question,answer FROM chat_turn WHERE conversation_id=:c
-           AND status='completed' ORDER BY created_at DESC LIMIT 10"""),
-            {"c": row.conversation_id},
-        )
-        messages = [{"role": "user", "content": row.question}]
-        remaining = 16000 - len(row.question)
-        for previous in history:
-            remaining -= len(previous.question) + len(previous.answer)
-            if remaining < 0:
-                break
-            messages[:0] = [
-                {"role": "user", "content": previous.question},
-                {"role": "assistant", "content": previous.answer},
-            ]
-        return row.id, row.provider, row.model, messages, row.page_context
+        return row.id, row.provider, row.model, row.question, row.page_context
 
 
 def run_one() -> bool:
     job = claim()
     if not job:
         return False
-    tid, provider, model, messages, context = job
+    tid, provider, model, question, context = job
     usage: dict[str, int] = {}
     error = None
     size = 0
     start = time.monotonic()
     try:
+        messages = [{"role": "user", "content": question}]
         for delta in stream(provider, model, messages, usage, tid, context):
             size += len(delta)
             if size > 32000:

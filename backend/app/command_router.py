@@ -13,9 +13,10 @@ from app import forms
 from app import navigation as nav
 from app.audit import denied_tool
 from app.pages import PAGES
+from app.query_context import ProductChoice, Query, previous_query
+from app.query_router import followup, render
 from app.tools import demo
 from app.tools.executor import execute, preview_message
-from app.tools.registry import REGISTRY
 
 Context = dict[str, Any] | None
 log = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ GUARD = r"不要|暂不|不需要|无需|不想|禁止|不允许|不用|别|取�
 HELP = r"怎么|如何|为什么|是否|能否|可否|可以吗|假设|假如|如果|影响|原因|分析|会怎样"
 NAV_START = rf"(?:{OPEN}|{LOCATE}|{FILTER}|{CLEAR})"
 QUERY = re.compile(
-    rf"(?:{READ})(?:一下)?(?:{MONTH}的?)?"
+    rf"(?:{READ})(?:一下)?(?:{MONTH}份?的?)?"
     rf"(?:(?P<line>L\d+|(?:生产线|产线){CODE})的?(?:日产能|产能|生产能力|支持产品)"
     rf"|产品(?P<product>{CODE})的?(?P<field>生产需求|需求量?|优先级)"
     rf"|(?P<day>\d{{1,2}})[日号]的?(?:工作日历|工作状态|开工情况)"
@@ -108,8 +109,20 @@ def month_for(q: str, ctx: Context) -> str:
     return month
 
 
+def query_month(tid: UUID, q: str, ctx: Context) -> str:
+    if not ctx and not demo.MONTH.search(q):
+        previous = previous_query(tid)
+        if previous:
+            ctx = {
+                "month": previous.month
+                if isinstance(previous, ProductChoice)
+                else previous.args["month"]
+            }
+    return month_for(q, ctx)
+
+
 def query(tid: UUID, q: str, ctx: Context, match: re.Match[str]) -> str:
-    args: dict[str, Any] = {"month": month_for(q, ctx)}
+    args: dict[str, Any] = {"month": query_month(tid, q, ctx)}
     if match["line"]:
         kind = "capacity"
         args["line"] = re.sub("^生产线|^产线", "", match["line"])
@@ -122,14 +135,8 @@ def query(tid: UUID, q: str, ctx: Context, match: re.Match[str]) -> str:
         date.fromisoformat(f"{args['month']}-{args['day']:02}")
     else:
         kind = "capacity" if match["page"] == "日产能" else page_kind(match["page"])
-    name = next(n for n, tool in REGISTRY.items() if tool.kind == kind)
-    result = execute(tid, [(name, args)])[0]
-    if "error" in result:
-        return str(result["error"])
-    label = f"{args['month']} · {PAGES[kind]['title']}"
-    if "page_version" in result:
-        label += f" · 页面版本 v{result['page_version']}"
-    return label + "\n" + demo.render(kind, result)
+    selected = Query(kind, args)
+    return render(selected, execute(tid, [selected.call()])[0])
 
 
 def draft_command(q: str, ctx: Context) -> tuple[str, dict[str, Any]]:
@@ -253,7 +260,7 @@ def route(
     schedule: bool,
 ) -> str | None:
     start = time.monotonic()
-    q = normalize(question)
+    original = q = normalize(question)
     rule = "fallback"
     try:
         if re.fullmatch(r"确认|取消|确认修改|取消修改", q):
@@ -278,6 +285,8 @@ def route(
             and not re.match(READ, q)
         ):
             q = "查询" + q
+        if demo.MONTH.search(q) and QUERY.fullmatch("查询" + q):
+            q = "查询" + q
         if m := re.fullmatch(rf"({MONTH})哪些天开工[?]?", q):
             q = "查询" + m[1] + "工作日历"
         if re.fullmatch(rf"(?:{READ})(?:{MONTH}的?)?(?:四类|全部|所有)基础数据", q):
@@ -286,7 +295,24 @@ def route(
                 return "当前角色无权查询基础数据。"
             month = month_for(q, ctx)
             return demo.answer(tid, [{"content": month + " 四类基础数据"}], ctx)
+        if pair := re.fullmatch(
+            rf"(?:{READ})(?:{MONTH}份?的?)?产品({CODE})(?:和|、|与)(?:产品)?({CODE})的?(需求量?|优先级)[?]?",
+            q,
+        ):
+            rule = "query_pair"
+            if "inputs.read" not in grants:
+                return "当前角色无权查询基础数据。"
+            month = query_month(tid, q, ctx)
+            kind = "priority" if pair[3] == "优先级" else "demand"
+            queries = [Query(kind, {"month": month, "product": code}) for code in pair.group(1, 2)]
+            results = execute(tid, [item.call() for item in queries])
+            return "\n".join(render(item, r) for item, r in zip(queries, results, strict=True))
         if not re.search(rf"{NAV_START}|{EDIT_HINT}", q) and not QUERY.fullmatch(q):
+            if not schedule:
+                response = followup(tid, original, grants)
+                if response is not None:
+                    rule = "query_followup"
+                    return response
             return None
         if (
             ctx
